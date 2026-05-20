@@ -43,9 +43,9 @@ class TwinOrganHotspot {
   ///
   /// Screen right = patient anatomical left (heart).
   static const defaultLayout = <TwinOrganHotspot>[
-    TwinOrganHotspot(organ: TwinOrgan.heart, vx: 0.545, vy: 0.305),
-    TwinOrganHotspot(organ: TwinOrgan.lungs, vx: 0.500, vy: 0.255),
-    TwinOrganHotspot(organ: TwinOrgan.diabetes, vx: 0.500, vy: 0.435),
-    TwinOrganHotspot(organ: TwinOrgan.kidneys, vx: 0.485, vy: 0.495),
+    TwinOrganHotspot(organ: TwinOrgan.heart, vx: 0.525, vy: 0.345),
+    TwinOrganHotspot(organ: TwinOrgan.lungs, vx: 0.500, vy: 0.325),
+    TwinOrganHotspot(organ: TwinOrgan.diabetes, vx: 0.500, vy: 0.405),
+    TwinOrganHotspot(organ: TwinOrgan.kidneys, vx: 0.475, vy: 0.440),
   ];
 }
