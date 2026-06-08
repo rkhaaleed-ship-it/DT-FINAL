@@ -16,6 +16,9 @@ class AppState extends ChangeNotifier {
   /// If true, Treatment Lab should open the What-If view for the focused patient.
   bool doctorDashboardOpenWhatIf = false;
 
+  /// Bumped when a patient is registered/updated through intake.
+  int patientRegistryVersion = 0;
+
   void setRtlLayout(bool value) {
     if (rtlLayout == value) return;
     rtlLayout = value;
@@ -47,5 +50,10 @@ class AppState extends ChangeNotifier {
       changed = true;
     }
     if (changed) notifyListeners();
+  }
+
+  void notifyPatientRegistryChanged() {
+    patientRegistryVersion++;
+    notifyListeners();
   }
 }

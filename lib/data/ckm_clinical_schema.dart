@@ -62,6 +62,28 @@ const ckmLaboratoryFields = <CkmLabField>[
     example: '50',
   ),
   CkmLabField(key: 'hba1c', label: 'HbA1c', unit: '%', example: '5.8'),
+  CkmLabField(
+    key: 'ldl',
+    label: 'LDL Cholesterol',
+    unit: 'mg/dL',
+    example: '110',
+  ),
+  CkmLabField(
+    key: 'triglycerides',
+    label: 'Triglycerides',
+    unit: 'mg/dL',
+    example: '145',
+  ),
+  CkmLabField(key: 'alt', label: 'ALT', unit: 'U/L', example: '28'),
+  CkmLabField(key: 'ast', label: 'AST', unit: 'U/L', example: '24'),
+  CkmLabField(key: 'bnp', label: 'BNP', unit: 'pg/mL', example: '85'),
+  CkmLabField(
+    key: 'troponin',
+    label: 'Troponin',
+    unit: 'ng/mL',
+    example: '0.01',
+  ),
+  CkmLabField(key: 'crp', label: 'CRP', unit: 'mg/L', example: '2.1'),
 ];
 
 /// Vital Signs (hourly tracker in production; here single snapshot for intake)

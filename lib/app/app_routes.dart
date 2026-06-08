@@ -1,13 +1,16 @@
 import 'package:flutter/material.dart';
 
+import '../core/auth/app_role.dart';
+import '../core/auth/route_guard.dart';
 import '../core/locale/app_locale_service.dart';
 import '../core/locale/locale_scope_host.dart';
 import '../core/ui/ckm_web_mobile_frame.dart';
-import '../data/ckm_repository.dart';
+import '../data/clinical_data.dart';
 import '../features/auth/auth_screens.dart';
 import '../features/auth/signup_screen.dart';
 import '../features/doctor_dashboard/doctor_dashboard_screen.dart';
 import '../features/doctor_mobile/doctor_mobile_screens.dart';
+import '../features/doctor_shared/doctor_patient_record_screen.dart';
 import '../features/patient/patient_body_screen.dart';
 import '../features/patient/patient_screens.dart';
 
@@ -30,6 +33,12 @@ Widget _dashboard(Widget child) => LocaleScopeHost(
       child: child,
     );
 
+Widget _guardDoctor(Widget child) =>
+    AuthGuard(requiredRole: AppRole.doctor, child: child);
+
+Widget _guardPatient(Widget child) =>
+    AuthGuard(requiredRole: AppRole.patient, child: child);
+
 class AppRoutes {
   static const splash = '/';
   static const role = '/role';
@@ -48,7 +57,9 @@ class AppRoutes {
   static const doctorDashboard = '/doctor/dashboard';
   static const doctorDashboardNewPatient = '/doctor/dashboard/new-patient';
   static const doctorDashboardEditPatient = '/doctor/dashboard/edit-patient';
+  static const doctorDashboardPatientRecord = '/doctor/dashboard/patient-record';
   static const doctorDashboardAi = '/doctor/dashboard/ai';
+  static const doctorPatientRecord = '/doctor/patient-record';
   static const patientLogin = '/patient/login';
   static const patientSignUp = '/patient/signup';
   static const patientHome = '/patient/home';
@@ -64,42 +75,77 @@ class AppRoutes {
         splash: (_) => _shared(const SplashScreen()),
         role: (_) => _shared(const RoleSelectionScreen()),
         doctorLogin: (_) => _doctorMobile(const DoctorLoginScreen()),
-        doctorHome: (_) => _doctorMobile(const DoctorMobileHomeScreen()),
-        doctorNewPatient: (_) => _doctorMobile(const DoctorNewPatientScreen()),
-        doctorPatients: (_) => _doctorMobile(const DoctorPatientsScreen()),
+        doctorHome: (_) => _guardDoctor(_doctorMobile(const DoctorMobileHomeScreen())),
+        doctorNewPatient: (_) =>
+            _guardDoctor(_doctorMobile(const DoctorNewPatientScreen())),
+        doctorPatients: (_) =>
+            _guardDoctor(_doctorMobile(const DoctorPatientsScreen())),
         doctorPatientDetail: (_) =>
-            _doctorMobile(const DoctorPatientDetailScreen()),
-        doctorEditPatient: (_) => _doctorMobile(const DoctorEditPatientScreen()),
-        doctorAi: (_) => _doctorMobile(const DoctorAiResultsScreen()),
-        doctorTreatment: (_) => _doctorMobile(const DoctorTreatmentScreen()),
-        doctorWhatIf: (_) => _doctorMobile(const DoctorWhatIfScreen()),
-        doctorMonitor: (_) => _doctorMobile(const DoctorMonitorScreen()),
-        doctorChat: (context) {
+            _guardDoctor(_doctorMobile(const DoctorPatientDetailScreen())),
+        doctorPatientRecord: (context) {
           final args = ModalRoute.of(context)?.settings.arguments;
-          return _doctorMobile(
-            DoctorChatScreen(focusPatientName: args is String ? args : null),
-          );
-        },
-        doctorSettings: (_) => _doctorMobile(const DoctorSettingsScreen()),
-        doctorDashboard: (_) => _dashboard(const DoctorDashboardScreen()),
-        doctorDashboardNewPatient: (_) =>
-            _dashboard(const DoctorDashboardNewPatientScreen()),
-        doctorDashboardEditPatient: (_) => _dashboard(
-              DoctorDashboardNewPatientScreen(
-                initialPatient: CKMRepository.selectedPatient,
+          return _guardDoctor(
+            _doctorMobile(
+              DoctorPatientRecordScreen(
+                patientId: args is String ? args : null,
               ),
             ),
+          );
+        },
+        doctorEditPatient: (_) =>
+            _guardDoctor(_doctorMobile(const DoctorEditPatientScreen())),
+        doctorAi: (_) => _guardDoctor(_doctorMobile(const DoctorAiResultsScreen())),
+        doctorTreatment: (_) =>
+            _guardDoctor(_doctorMobile(const DoctorTreatmentScreen())),
+        doctorWhatIf: (_) => _guardDoctor(_doctorMobile(const DoctorWhatIfScreen())),
+        doctorMonitor: (_) =>
+            _guardDoctor(_doctorMobile(const DoctorMonitorScreen())),
+        doctorChat: (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          return _guardDoctor(
+            _doctorMobile(
+              DoctorChatScreen(focusPatientName: args is String ? args : null),
+            ),
+          );
+        },
+        doctorSettings: (_) =>
+            _guardDoctor(_doctorMobile(const DoctorSettingsScreen())),
+        doctorDashboard: (_) =>
+            _guardDoctor(_dashboard(const DoctorDashboardScreen())),
+        doctorDashboardNewPatient: (_) =>
+            _guardDoctor(_dashboard(const DoctorDashboardNewPatientScreen())),
+        doctorDashboardEditPatient: (_) => _guardDoctor(
+              _dashboard(
+                DoctorDashboardNewPatientScreen(
+                  initialPatient: ClinicalData.selectedPatient,
+                ),
+              ),
+            ),
+        doctorDashboardPatientRecord: (context) {
+          final args = ModalRoute.of(context)?.settings.arguments;
+          return _guardDoctor(
+            _dashboard(
+              DoctorPatientRecordScreen(
+                patientId: args is String ? args : null,
+                embeddedInDashboard: true,
+              ),
+            ),
+          );
+        },
         doctorDashboardAi: (_) =>
-            _dashboard(const DoctorDashboardAiAnalysisScreen()),
+            _guardDoctor(_dashboard(const DoctorDashboardAiAnalysisScreen())),
         patientLogin: (_) => _patient(const PatientLoginScreen()),
         patientSignUp: (_) => _patient(const SignUpScreen()),
-        patientHome: (_) => _patient(const PatientHomeScreen()),
-        patientBody: (_) => _patient(const PatientBodyScreen()),
-        patientVitals: (_) => _patient(const PatientBodyScreen()),
-        patientRisk: (_) => _patient(const PatientRiskScreen()),
-        patientTreatment: (_) => _patient(const PatientTreatmentScreen()),
-        patientHistory: (_) => _patient(const PatientHistoryScreen()),
-        patientChat: (_) => _patient(const PatientChatScreen()),
-        patientSettings: (_) => _patient(const PatientSettingsScreen()),
+        patientHome: (_) => _guardPatient(_patient(const PatientHomeScreen())),
+        patientBody: (_) => _guardPatient(_patient(const PatientBodyScreen())),
+        patientVitals: (_) => _guardPatient(_patient(const PatientBodyScreen())),
+        patientRisk: (_) => _guardPatient(_patient(const PatientRiskScreen())),
+        patientTreatment: (_) =>
+            _guardPatient(_patient(const PatientTreatmentScreen())),
+        patientHistory: (_) =>
+            _guardPatient(_patient(const PatientHistoryScreen())),
+        patientChat: (_) => _guardPatient(_patient(const PatientChatScreen())),
+        patientSettings: (_) =>
+            _guardPatient(_patient(const PatientSettingsScreen())),
       };
 }

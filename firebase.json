@@ -1,1 +1,32 @@
-{"flutter":{"platforms":{"android":{"default":{"projectId":"ckm-twin","appId":"1:690602435835:android:3f617ea342754afc433c5e","fileOutput":"android/app/google-services.json"}},"dart":{"lib/firebase_options.dart":{"projectId":"ckm-twin","configurations":{"android":"1:690602435835:android:3f617ea342754afc433c5e","ios":"1:690602435835:ios:f19a76bca89c4808433c5e","macos":"1:690602435835:ios:f19a76bca89c4808433c5e","web":"1:690602435835:web:73957d194f28d861433c5e","windows":"1:690602435835:web:3c78bf7e3dcf5865433c5e"}}}}}}
+{
+  "database": {
+    "rules": "database.rules.json"
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "ckm-twin",
+          "appId": "1:690602435835:android:3f617ea342754afc433c5e",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "ckm-twin",
+          "configurations": {
+            "android": "1:690602435835:android:3f617ea342754afc433c5e",
+            "ios": "1:690602435835:ios:f19a76bca89c4808433c5e",
+            "macos": "1:690602435835:ios:f19a76bca89c4808433c5e",
+            "web": "1:690602435835:web:73957d194f28d861433c5e",
+            "windows": "1:690602435835:web:3c78bf7e3dcf5865433c5e"
+          }
+        }
+      }
+    }
+  }
+}

@@ -3,16 +3,25 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
+import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app/app_routes.dart';
 import '../../core/clinical/vital_source.dart';
+import '../../core/feedback/ckm_feedback.dart';
+import '../../core/validation/ckm_validation.dart';
 import '../../core/navigation/ckm_nav.dart';
 import '../../core/locale/app_locale_service.dart';
 import '../../core/locale/language_setting_tile.dart';
+import '../../core/theme/app_theme.dart';
 import '../../core/widgets/pro_widgets.dart';
+import '../../core/auth/auth_navigation.dart';
+import '../../core/session/live_vitals_controller.dart';
+import '../../core/widgets/connection_status_pill.dart';
+import '../../data/clinical_data.dart';
 import '../../data/ckm_repository.dart';
 import '../../data/patient_data_helpers.dart';
+import '../../data/patient_rtdb_sync.dart';
 import '../../data/patient_twin_metrics.dart';
 import 'patient_brand.dart';
 import 'patient_shell.dart';
@@ -33,6 +42,7 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
   
   Map<String, dynamic>? _firebaseProfile;
   Map<String, dynamic>? _firebaseSensorData;
+  final _rtdbSync = PatientRtdbSync();
 
   @override
   void initState() {
@@ -40,67 +50,64 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
     _manualGlucoseMgDl = CKMRepository.selectedPatient.twin.glucoseMgDl;
     _manualWeightKg = CKMRepository.selectedPatient.twin.weightKg;
     _manualPressure = CKMRepository.selectedPatient.bp;
-    
-    _loadFirebaseProfile();
+
+    _attachRealtimeListeners();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context
+          .read<LiveVitalsController>()
+          .attach(patient: ClinicalData.selectedPatient);
+    });
   }
 
-  Future<void> _loadFirebaseProfile() async {
+  @override
+  void dispose() {
+    _rtdbSync.detach();
+    super.dispose();
+  }
+
+  void _attachRealtimeListeners() {
     final uid = FirebaseAuth.instance.currentUser?.uid;
-    if (uid != null) {
-      try {
-        // Load Profile Name
-        final profileSnap = await FirebaseDatabase.instance.ref('patients/$uid/profile').get();
-        if (profileSnap.exists) {
-          final data = profileSnap.value as Map<dynamic, dynamic>?;
-          if (data != null && mounted) {
-            setState(() {
-              _firebaseProfile = Map<String, dynamic>.from(data);
-            });
+    if (uid == null) return;
+
+    _rtdbSync.attach(
+      uid: uid,
+      onProfile: (data) {
+        if (!mounted || data == null) return;
+        setState(() => _firebaseProfile = data);
+      },
+      onManualVitals: (vitals) {
+        if (!mounted || vitals == null) return;
+        setState(() {
+          if (vitals['sugar'] != null) {
+            _manualGlucoseMgDl = (vitals['sugar'] as num).toInt();
           }
-        }
-        
-        // Load Saved Vitals
-        final vitalsSnap = await FirebaseDatabase.instance.ref('patients/$uid/manual_vitals').get();
-        if (vitalsSnap.exists) {
-          final vitalsData = vitalsSnap.value as Map<dynamic, dynamic>?;
-          if (vitalsData != null && mounted) {
-            setState(() {
-              if (vitalsData['sugar'] != null) {
-                _manualGlucoseMgDl = (vitalsData['sugar'] as num).toInt();
-              }
-              if (vitalsData['weight'] != null) {
-                _manualWeightKg = (vitalsData['weight'] as num).toDouble();
-              }
-              if (vitalsData['pressure'] != null) {
-                _manualPressure = vitalsData['pressure'].toString();
-              }
-            });
+          if (vitals['weight'] != null) {
+            _manualWeightKg = (vitals['weight'] as num).toDouble();
           }
-        }
-        
-        // Load Sensor Data
-        final sensorSnap = await FirebaseDatabase.instance.ref('patients/$uid/sensor_data').get();
-        if (sensorSnap.exists) {
-          final sData = sensorSnap.value as Map<dynamic, dynamic>?;
-          if (sData != null && mounted) {
-            setState(() {
-              _firebaseSensorData = Map<String, dynamic>.from(sData);
-            });
+          if (vitals['pressure'] != null) {
+            _manualPressure = vitals['pressure'].toString();
           }
-        }
-      } catch (e) {
-        debugPrint('Error loading profile or vitals: $e');
-      }
-    }
+        });
+      },
+      onSensorData: (data) {
+        if (!mounted) return;
+        setState(() => _firebaseSensorData = data);
+      },
+    );
   }
 
-  /// Per-patient mock: which sensor channels are online (green) vs broken/off (red).
+  /// Sensor channel status: RTDB `channels` when present, else demo cohort mapping.
   (bool heart, bool bp, bool glucose) _sensorStatus(PatientProfile p) {
-    return switch (p.id) {
+    final fallback = switch (p.id) {
       'P-1042' => (true, true, false),
       'P-2011' => (true, false, true),
       _ => (true, true, true),
     };
+    return PatientRtdbSync.sensorChannels(
+      sensorData: _firebaseSensorData,
+      fallback: fallback,
+    );
   }
 
   Future<void> _saveToFirebase(String vitalType, dynamic value) async {
@@ -148,11 +155,15 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
     final raw = controller.text;
     controller.dispose();
     if (ok == true && mounted) {
-      final v = int.tryParse(raw.trim());
-      if (v != null && v > 0 && v < 2000) {
-        await _saveToFirebase('sugar', v);
-        setState(() => _manualGlucoseMgDl = v);
+      final err = CkmValidation.glucoseMgDl(raw.trim());
+      if (err != null) {
+        CkmFeedback.showWarning(context, err);
+        return;
       }
+      final v = int.parse(raw.trim());
+      await _saveToFirebase('sugar', v);
+      setState(() => _manualGlucoseMgDl = v);
+      CkmFeedback.showSuccess(context, 'Vitals synchronized successfully.');
     }
   }
 
@@ -189,10 +200,13 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
     controller.dispose();
     if (ok == true && mounted) {
       final v = double.tryParse(raw.trim());
-      if (v != null && v > 0 && v < 500) {
-        await _saveToFirebase('weight', v);
-        setState(() => _manualWeightKg = v);
+      if (v == null || v <= 0 || v >= 500) {
+        CkmFeedback.showWarning(context, 'Please enter a valid weight in kg.');
+        return;
       }
+      await _saveToFirebase('weight', v);
+      setState(() => _manualWeightKg = v);
+      CkmFeedback.showSuccess(context, 'Weight updated successfully.');
     }
   }
 
@@ -227,9 +241,15 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
     );
     final raw = controller.text.trim();
     controller.dispose();
-    if (ok == true && mounted && raw.isNotEmpty) {
+    if (ok == true && mounted) {
+      final err = CkmValidation.bp(raw);
+      if (err != null) {
+        CkmFeedback.showWarning(context, err);
+        return;
+      }
       await _saveToFirebase('pressure', raw);
       setState(() => _manualPressure = raw);
+      CkmFeedback.showSuccess(context, 'Blood pressure saved successfully.');
     }
   }
 
@@ -399,36 +419,8 @@ class _LivePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: const Color(0xFFD1FAE5),
-        borderRadius: BorderRadius.circular(99),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 6,
-            height: 6,
-            decoration: const BoxDecoration(
-              color: Color(0xFF10B981),
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            'LIVE'.tr(),
-            style: TextStyle(
-              color: Color(0xFF047857),
-              fontWeight: FontWeight.w900,
-              fontSize: 10,
-              letterSpacing: 0.8,
-            ),
-          ),
-        ],
-      ),
-    );
+    final state = context.watch<LiveVitalsController>().connection;
+    return LiveStatusPill(state: state);
   }
 }
 
@@ -450,11 +442,25 @@ class _PatientTealHeader extends StatelessWidget {
     return Container(
       width: double.infinity,
       padding: EdgeInsets.fromLTRB(20, topPad + 8, 20, 36),
-      decoration: const BoxDecoration(
-        color: PatientBrand.headerTeal,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+      decoration: BoxDecoration(
+        gradient: PatientBrand.headerGradient,
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+        boxShadow: [
+          BoxShadow(
+            color: PatientBrand.headerTeal.withValues(alpha: 0.35),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+            spreadRadius: -4,
+          ),
+        ],
       ),
-      child: Row(
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: CKMVisual.headerOrbs(accent: PatientBrand.loginAccent),
+          ),
+          Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           IconButton(
@@ -495,6 +501,8 @@ class _PatientTealHeader extends StatelessWidget {
             ),
           ),
         ],
+          ),
+        ],
       ),
     );
   }
@@ -510,13 +518,24 @@ class _HealthStatusCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.white,
+            Color(0xFFF0FAF8),
+            Color(0xFFEEF6FF),
+          ],
+          stops: [0.0, 0.55, 1.0],
+        ),
         borderRadius: BorderRadius.circular(26),
-        border: Border.all(color: PatientBrand.cardBorder),
+        border: Border.all(
+          color: PatientBrand.headerTeal.withValues(alpha: 0.12),
+        ),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withValues(alpha: .06),
-            blurRadius: 20,
+            color: PatientBrand.headerTeal.withValues(alpha: 0.1),
+            blurRadius: 22,
             offset: const Offset(0, 10),
           ),
         ],
@@ -547,6 +566,7 @@ class _HealthStatusCard extends StatelessWidget {
               PatientRiskDonut(
                 score: patient.twin.overallRiskScore,
                 maxScore: 100,
+                compact: true,
               ),
               const SizedBox(width: 16),
               Expanded(
@@ -1159,6 +1179,7 @@ class PatientRiskScreen extends StatelessWidget {
     final p = CKMRepository.selectedPatient;
     final t = p.twin;
     final breakdown = PatientUiDerived.riskBreakdown(t);
+    final tier = PatientRiskVisual.tier(t.overallRiskScore);
     return PatientScaffold(
       currentTab: 2,
       title: 'Risk & Alerts'.tr(),
@@ -1166,55 +1187,102 @@ class PatientRiskScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 20),
         children: [
           Container(
-            padding: const EdgeInsets.all(18),
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: PatientBrand.cardBorder),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  tier.softBg,
+                  Colors.white,
+                  Colors.white,
+                ],
+                stops: const [0.0, 0.45, 1.0],
+              ),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: tier.border.withValues(alpha: 0.5)),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: .05),
+                  color: tier.glow.withValues(alpha: 0.1),
                   blurRadius: 16,
                   offset: const Offset(0, 6),
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.03),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
                 ),
               ],
             ),
             child: Column(
               children: [
-                Text(
-                  'OVERALL RISK SCORE'.tr(),
-                  style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.1,
-                    color: PatientBrand.textMuted,
-                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      LucideIcons.gauge,
+                      size: 13,
+                      color: tier.deep.withValues(alpha: 0.75),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      'OVERALL RISK SCORE'.tr(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.2,
+                        color: tier.deep.withValues(alpha: 0.8),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 14),
                 PatientRiskDonut(score: t.overallRiskScore, maxScore: 100),
-                const SizedBox(height: 8),
+                const SizedBox(height: 12),
                 PatientRiskTierPill(score: t.overallRiskScore),
               ],
             ),
           ),
-          const SizedBox(height: 18),
-          Text(
-            'RISK BREAKDOWN'.tr(),
-            style: TextStyle(
-              fontSize: 10,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 1.1,
-              color: PatientBrand.textMuted,
-            ),
+          const SizedBox(height: 20),
+          Row(
+            children: [
+              Container(
+                width: 4,
+                height: 16,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      PatientBrand.headerTeal,
+                      PatientBrand.loginAccent,
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'RISK BREAKDOWN'.tr(),
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.1,
+                  color: PatientBrand.textPrimary,
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
-          for (final r in breakdown)
+          const SizedBox(height: 12),
+          for (var i = 0; i < breakdown.length; i++)
             Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _RiskBarRow(
-                label: r.label,
-                score: r.score,
-                color: r.color,
+              padding: EdgeInsets.only(
+                bottom: i < breakdown.length - 1 ? 10 : 0,
+              ),
+              child: PatientRiskBarRow(
+                label: breakdown[i].label,
+                score: breakdown[i].score,
+                color: breakdown[i].color,
               ),
             ),
           const SizedBox(height: 8),
@@ -1335,59 +1403,6 @@ class PatientRiskScreen extends StatelessWidget {
           ),
         ],
       ),
-    );
-  }
-}
-
-class _RiskBarRow extends StatelessWidget {
-  const _RiskBarRow({
-    required this.label,
-    required this.score,
-    required this.color,
-  });
-
-  final String label;
-  final int score;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    final t = score / 100.0;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Text(
-              label,
-              style: const TextStyle(
-                fontWeight: FontWeight.w700,
-                color: PatientBrand.textPrimary,
-                fontSize: 13,
-              ),
-            ),
-            const Spacer(),
-            Text(
-              '$score/100',
-              style: const TextStyle(
-                fontWeight: FontWeight.w800,
-                color: PatientBrand.textMuted,
-                fontSize: 12,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(99),
-          child: LinearProgressIndicator(
-            value: t,
-            minHeight: 9,
-            backgroundColor: const Color(0xFFE5E7EB),
-            color: color,
-          ),
-        ),
-      ],
     );
   }
 }
@@ -1804,6 +1819,18 @@ class PatientSettingsScreen extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
             sliver: SliverList(
               delegate: SliverChildListDelegate([
+                _SettingsSectionLabel('CLINICAL'.tr()),
+                _SettingsTile(
+                  icon: LucideIcons.history,
+                  iconColor: PatientBrand.navActive,
+                  iconBg: const Color(0xFFE0E7FF),
+                  title: 'Clinical History'.tr(),
+                  subtitle: 'Timeline, labs, and twin events'.tr(),
+                  onTap: () =>
+                      Navigator.pushNamed(context, AppRoutes.patientHistory),
+                ),
+                const Divider(height: 1),
+                const SizedBox(height: 20),
                 _SettingsSectionLabel('ACCOUNT & SECURITY'.tr()),
                 _SettingsTile(
                   icon: LucideIcons.shield,
@@ -1857,7 +1884,7 @@ class PatientSettingsScreen extends StatelessWidget {
                 const SizedBox(height: 20),
                 OutlinedButton.icon(
                   onPressed: () =>
-                      Navigator.pushReplacementNamed(context, AppRoutes.role),
+                      AuthNavigation.signOutAndGoToRole(context),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: const Color(0xFFDC2626),
                     side: BorderSide(

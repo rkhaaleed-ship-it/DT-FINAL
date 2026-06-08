@@ -1,8 +1,13 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
+import 'package:provider/provider.dart';
 
 import '../../app/app_routes.dart';
+import '../../core/session/live_vitals_controller.dart';
+import '../../core/widgets/connection_status_pill.dart';
+import '../../data/clinical_data.dart';
+import '../../core/widgets/pro_widgets.dart';
 import '../../core/clinical/twin_organ_hotspot.dart';
 import '../../core/clinical/twin_organ_labels.dart';
 import '../../core/clinical/twin_risk_palette.dart';
@@ -33,8 +38,19 @@ class _PatientBodyScreenState extends State<PatientBodyScreen> {
   ];
 
   @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      context
+          .read<LiveVitalsController>()
+          .attach(patient: ClinicalData.selectedPatient);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final p = CKMRepository.selectedPatient;
+    final p = ClinicalData.selectedPatient;
     final t = p.twin;
     final stageNum = p.stage.replaceAll(RegExp(r'[^0-9]'), '');
     final overallRisk = t.overallRiskScore.clamp(0, 100);
@@ -57,9 +73,13 @@ class _PatientBodyScreenState extends State<PatientBodyScreen> {
             },
           ),
           Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: Column(
+            child: GradientCanvas(
+              gradient: PatientBrand.canvasGradient,
+              meshAccent: PatientBrand.headerTeal,
+              meshAccent2: PatientBrand.loginAccent,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _BodyStatsStrip(
@@ -163,6 +183,7 @@ class _PatientBodyScreenState extends State<PatientBodyScreen> {
                 ],
               ),
             ),
+            ),
           ),
         ],
       ),
@@ -191,12 +212,15 @@ class _BodyHeroHeader extends StatelessWidget {
 
     return Container(
       padding: EdgeInsets.fromLTRB(18, top + 10, 12, 16),
-      decoration: const BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [PatientBrand.headerTeal, PatientBrand.headerTealDeep],
-        ),
+      decoration: BoxDecoration(
+        gradient: PatientBrand.headerGradient,
+        boxShadow: [
+          BoxShadow(
+            color: PatientBrand.headerTeal.withValues(alpha: 0.3),
+            blurRadius: 20,
+            offset: const Offset(0, 8),
+          ),
+        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -323,37 +347,17 @@ class _BodyHeroHeader extends StatelessWidget {
 }
 
 class _ConnectedPill extends StatelessWidget {
+  const _ConnectedPill();
+
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsetsDirectional.only(end: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: const Color(0xFF6EE7B7).withValues(alpha: 0.45)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: const BoxDecoration(
-              color: Color(0xFF34D399),
-              shape: BoxShape.circle,
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            'Connected'.tr(),
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w800,
-              fontSize: 10,
-            ),
-          ),
-        ],
+    final state = context.watch<LiveVitalsController>().connection;
+    return Padding(
+      padding: const EdgeInsetsDirectional.only(end: 4),
+      child: ConnectionStatusPill(
+        state: state,
+        liveLabel: 'LIVE',
+        connectedLabel: 'Connected',
       ),
     );
   }

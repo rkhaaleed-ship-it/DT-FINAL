@@ -1,14 +1,22 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import '../../app/app_routes.dart';
+import '../../core/feedback/ckm_feedback.dart';
+import '../../core/config/app_config.dart';
+import '../../core/session/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/validation/ckm_validation.dart';
 import '../../core/widgets/pro_widgets.dart';
 import '../../data/ckm_clinical_schema.dart';
+import '../../data/ckm_patient_snapshot.dart';
 import '../../data/ckm_repository.dart';
+import '../../data/ckm_snapshot_repository.dart';
+import 'ckm_medication_flags_section.dart';
+import 'ckm_snapshot_form_section.dart';
 
 // --- Reference palette (add patient · labs) ------------------------------------
 
@@ -123,7 +131,15 @@ const _kidneyLabKeys = {
   'sodium',
   'potassium',
 };
-const _metabolicLabKeys = {'hba1c', 'hdl', 'hemoglobin'};
+const _metabolicLabKeys = {
+  'hba1c',
+  'hdl',
+  'hemoglobin',
+  'ldl',
+  'triglycerides',
+};
+const _liverLabKeys = {'alt', 'ast'};
+const _cardiacLabKeys = {'bnp', 'troponin', 'crp'};
 
 /// 4-step CKM intake: demographics → history → labs + vitals → twin created.
 class DoctorIntakeWizard extends StatefulWidget {
@@ -146,6 +162,7 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
   _HxTri _hxDialysis = _HxTri.noInfo;
   /// When true, patient has none of the listed conditions; rows show "No" and are locked.
   bool _hxNoneOfAbove = false;
+  CkmMedicationFlags _medFlags = const CkmMedicationFlags();
   final List<String> _alerts = [];
 
   @override
@@ -162,6 +179,7 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
     for (final f in ckmVitalFields) {
       _ctl['vit_${f.key}'] = TextEditingController(text: f.example);
     }
+    ensureSnapshotControllers(_ctl);
 
     final patient = widget.initialPatient;
     if (patient != null) {
@@ -181,6 +199,9 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
       _hxDm = patient.hba1c >= 6.5 ? _HxTri.yes : _HxTri.no;
       _hxCkd = patient.egfr < 60 ? _HxTri.yes : _HxTri.no;
       _hxDialysis = patient.egfr < 15 ? _HxTri.yes : _HxTri.no;
+      _ctl['snap_mrn']?.text = patient.id;
+      _ctl['snap_egfr']?.text = '${patient.egfr}';
+      _ctl['snap_ckm_stage']?.text = patient.stage;
     }
     final bp0 = _ctl['vit_bp']!.text.trim();
     if (bp0.contains('/')) {
@@ -228,8 +249,9 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
       if (ageErr != null) {
         errs.add('Age: $ageErr');
       }
-      if (CkmValidation.requiredNonEmpty(_ctl['gender']?.text) != null) {
-        errs.add('Gender is required'.tr());
+      final gender = _ctl['gender']?.text.trim() ?? '';
+      if (!kGenderOptions.contains(gender)) {
+        errs.add('Please choose gender (Male or Female).'.tr());
       }
       if (CkmValidation.positiveNumber(
             _ctl['height']?.text,
@@ -282,6 +304,9 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
       }
     }
     if (_step < 3) {
+      if (_step == 2) {
+        _persistSnapshot().catchError((_) {});
+      }
       setState(() => _step++);
     }
   }
@@ -357,13 +382,26 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
                     OutlinedButton(onPressed: _back, child: Text('Back'.tr())),
                   if (_step > 0) const SizedBox(width: 10),
                   Expanded(
-                    child: ElevatedButton(
+                    child: ElevatedButton.icon(
                       onPressed: _next,
                       style: ElevatedButton.styleFrom(
-                        backgroundColor: CKMColors.clinicAccentBlue,
+                        backgroundColor: _step == 2
+                            ? const Color(0xFF111827)
+                            : CKMColors.clinicAccentBlue,
+                        foregroundColor: Colors.white,
                         padding: const EdgeInsets.symmetric(vertical: 14),
                       ),
-                      child: Text('Continue'.tr()),
+                      icon: Icon(
+                        _step == 2 ? LucideIcons.sparkles : LucideIcons.arrowRight,
+                        size: 18,
+                        color: Colors.white,
+                      ),
+                      label: Text(
+                        _step == 2
+                            ? 'Save & run digital twin'
+                            : 'Continue'.tr(),
+                        style: const TextStyle(fontWeight: FontWeight.w800),
+                      ),
                     ),
                   ),
                 ],
@@ -374,11 +412,77 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
     );
   }
 
-  void _goAi() {
+  CkmPatientSnapshot _buildSnapshot() {
+    return buildPatientSnapshotFromControllers(
+      ctl: _ctl,
+      patientIdOverride: widget.initialPatient?.id,
+      history: {
+        'htn': _hxHtn.name,
+        'dm': _hxDm.name,
+        'ckd': _hxCkd.name,
+        'dialysis': _hxDialysis.name,
+      },
+      medicationFlags: _medFlags,
+    );
+  }
+
+  Future<PatientProfile> _finalizePatient() async {
+    final snapshot = _buildSnapshot();
+    final profile = CKMRepository.registerFromSnapshot(snapshot);
+    if (mounted) {
+      context.read<AppState>().notifyPatientRegistryChanged();
+    }
+    try {
+      await CkmSnapshotRepository().saveSnapshot(snapshot);
+    } catch (_) {
+      if (!AppConfig.offlineReviewMode) rethrow;
+    }
+    return profile;
+  }
+
+  Future<void> _persistSnapshot() async {
+    await _finalizePatient();
+  }
+
+  Future<void> _openPatientRecord() async {
+    try {
+      await _finalizePatient();
+    } catch (e) {
+      if (!mounted) return;
+      CkmFeedback.showError(
+        context,
+        'Could not save patient data. Please check required fields and try again.',
+      );
+      return;
+    }
+    if (!mounted) return;
+    CkmFeedback.showSuccess(
+      context,
+      'Patient ${_ctl['fullName']?.text.trim() ?? ''} registered successfully.',
+    );
+    Navigator.pushReplacementNamed(context, AppRoutes.doctorPatientDetail);
+  }
+
+  Future<void> _goAi() async {
+    try {
+      await _finalizePatient();
+    } catch (e) {
+      if (!mounted) return;
+      CkmFeedback.showError(
+        context,
+        'Could not save patient data. Please check required fields and try again.',
+      );
+      return;
+    }
+    if (!mounted) return;
     Navigator.pushNamed(context, AppRoutes.doctorAi);
   }
 
-  void _goTreatment() {
+  Future<void> _goTreatment() async {
+    try {
+      await _finalizePatient();
+    } catch (_) {}
+    if (!mounted) return;
     Navigator.pushNamed(context, AppRoutes.doctorTreatment);
   }
 
@@ -411,8 +515,11 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const _FormLabel('GENDER', color: _IntakeUi.label),
-                _field( controller: _ctl['gender']!, hint: 'Male / Female'),
+                CkmGenderField(
+                  controller: _ctl['gender']!,
+                  label: 'GENDER',
+                  dense: true,
+                ),
               ],
             ),
           ),
@@ -626,6 +733,12 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
     final metabolic = ckmLaboratoryFields
         .where((f) => _metabolicLabKeys.contains(f.key))
         .toList();
+    final liver = ckmLaboratoryFields
+        .where((f) => _liverLabKeys.contains(f.key))
+        .toList();
+    final cardiac = ckmLaboratoryFields
+        .where((f) => _cardiacLabKeys.contains(f.key))
+        .toList();
     return [
       // Summary strip (pink) — like reference
       Container(
@@ -779,6 +892,55 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
               ),
             ],
           ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      _sectionShell(
+        title: 'LIVER ENZYMES',
+        color: _IntakeUi.metabolicPurple,
+        icon: LucideIcons.activity,
+        child: Column(
+          children: [
+            for (var i = 0; i < liver.length; i += 2) ...[
+              if (i > 0) const SizedBox(height: 10),
+              _row2(
+                _labField(liver[i]),
+                i + 1 < liver.length
+                    ? _labField(liver[i + 1])
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      _sectionShell(
+        title: 'CARDIAC & INFLAMMATION MARKERS',
+        color: _IntakeUi.vitalBlue,
+        icon: LucideIcons.heartPulse,
+        child: Column(
+          children: [
+            for (var i = 0; i < cardiac.length; i += 2) ...[
+              if (i > 0) const SizedBox(height: 10),
+              _row2(
+                _labField(cardiac[i]),
+                i + 1 < cardiac.length
+                    ? _labField(cardiac[i + 1])
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+      _whiteCard(
+        child: CkmSnapshotFormSection(controllers: _ctl),
+      ),
+      const SizedBox(height: 12),
+      _whiteCard(
+        child: CkmMedicationFlagsSection(
+          flags: _medFlags,
+          onChanged: (f) => setState(() => _medFlags = f),
         ),
       ),
     ];
@@ -1017,6 +1179,17 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
               ),
               const SizedBox(height: 6),
               Text(
+                _ctl['fullName']?.text.trim().isNotEmpty == true
+                    ? _ctl['fullName']!.text.trim()
+                    : 'New patient',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w900,
+                  color: _IntakeUi.textBlue,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
                 'AI has analyzed all patient data and generated insights',
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -1106,6 +1279,20 @@ class _DoctorIntakeWizardState extends State<DoctorIntakeWizard> {
           child: const Text('Back to edit data'),
         ),
         const SizedBox(height: 8),
+        FilledButton.icon(
+          onPressed: _openPatientRecord,
+          style: FilledButton.styleFrom(
+            backgroundColor: _IntakeUi.textBlue,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
+          ),
+          icon: const Icon(LucideIcons.userCheck, color: Colors.white),
+          label: const Text('Open patient record'),
+        ),
+        const SizedBox(height: 10),
         FilledButton.icon(
           onPressed: _goAi,
           style: FilledButton.styleFrom(

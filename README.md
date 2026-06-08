@@ -1,17 +1,47 @@
 # ckm_raqib_twin_pro
 
-A new Flutter project.
+**RAQIB CKM Digital Twin Pro** — Flutter app (Patient mobile + Doctor mobile + CLINIC PRO dashboard).
 
-## Getting Started
+> **Teammates:** start with **[FLUTTER_HANDOFF.md](FLUTTER_HANDOFF.md)** and the **[integration/](integration/)** folder.
 
-This project is a starting point for a Flutter application.
+## Run locally
 
-A few resources to get you started if this is your first Flutter project:
+```bash
+flutter pub get
+flutter run -d chrome --web-hostname localhost --web-port 8080
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+Open [http://localhost:8080](http://localhost:8080)
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Tests & analysis
+
+```bash
+flutter test
+flutter analyze
+```
+
+## Project structure
+
+- **Patient app** — vitals, 3D body twin, treatment, chat
+- **Doctor mobile** — cohort, monitor, What-If simulation
+- **Doctor dashboard** — Treatment Lab, AI insights, live monitoring
+- **Integration layer** — auth, repositories, Firebase RTDB, Azure simulation API
+
+## Documentation
+
+| Document | Description |
+|----------|-------------|
+| [FLUTTER_HANDOFF.md](FLUTTER_HANDOFF.md) | Full handoff guide for all teams |
+| [integration/INTEGRATION_CHECKLIST.md](integration/INTEGRATION_CHECKLIST.md) | Cross-team integration phases |
+| [integration/FIREBASE_TEAM.md](integration/FIREBASE_TEAM.md) | Firebase + sensors |
+| [integration/AZURE_DOCKER_AI_TEAM.md](integration/AZURE_DOCKER_AI_TEAM.md) | Azure BFF + AI + Docker |
+| [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) | Production audit |
+| [integration/](integration/) | API contracts, screen map, known gaps |
+
+## Firebase
+
+Project ID: `ckm-twin` (see `lib/firebase_options.dart`)
+
+## License
+
+Graduation / hospital pilot — internal use.

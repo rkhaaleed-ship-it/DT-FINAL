@@ -76,13 +76,28 @@ class CkmPatientListTile extends StatelessWidget {
           Stack(
             clipBehavior: Clip.none,
             children: [
-              CircleAvatar(
-                radius: avatarR,
-                backgroundColor: CKMColors.primarySoft,
+              Container(
+                width: avatarR * 2,
+                height: avatarR * 2,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: unstable
+                      ? CKMVisual.accentGradient(CKMColors.destructive)
+                      : CKMVisual.accentGradient(CKMColors.primary),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.35),
+                    width: 1.5,
+                  ),
+                  boxShadow: CKMVisual.glowShadow(
+                    unstable ? CKMColors.destructive : CKMColors.primary,
+                    intensity: 0.2,
+                  ),
+                ),
+                alignment: Alignment.center,
                 child: Text(
                   patient.avatar,
                   style: TextStyle(
-                    color: CKMColors.primary,
+                    color: Colors.white,
                     fontWeight: FontWeight.w900,
                     fontSize: compact ? 11 : 12,
                   ),

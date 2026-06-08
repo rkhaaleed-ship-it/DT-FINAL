@@ -2,6 +2,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
+import '../features/patient/patient_brand.dart';
+
 /// Per-patient digital-twin readouts for patient app + doctor views (mock / replace with API).
 class PatientTwinMetrics {
   const PatientTwinMetrics({
@@ -154,22 +156,22 @@ abstract final class PatientUiDerived {
     return [
       (
         score: m.riskCardio,
-        color: const Color(0xFFE11D48),
+        color: PatientBrand.riskCardio,
         label: 'Cardiovascular'.tr(),
       ),
       (
         score: m.riskKidney,
-        color: const Color(0xFFF59E0B),
+        color: PatientBrand.riskKidney,
         label: 'Kidney Disease'.tr(),
       ),
       (
         score: m.riskMetabolic,
-        color: const Color(0xFFF59E0B),
+        color: PatientBrand.riskKidney,
         label: 'Metabolic'.tr(),
       ),
       (
         score: m.riskDiabetes,
-        color: const Color(0xFF2563EB),
+        color: PatientBrand.riskDiabetes,
         label: 'Diabetes Comp.'.tr(),
       ),
     ];

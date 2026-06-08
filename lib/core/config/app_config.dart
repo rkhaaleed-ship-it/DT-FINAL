@@ -17,4 +17,19 @@ abstract final class AppConfig {
 
   /// Never log raw PHI in release (see [SafeLog]).
   static const logPhiInDebugOnly = true;
+
+  /// Production release should set CKM_DISABLE_MOCK_FALLBACK=true at build time.
+  static bool get productionSimulation =>
+      const bool.fromEnvironment('CKM_DISABLE_MOCK_FALLBACK', defaultValue: false);
+
+  /// Review/demo mode: local patient registry + mock AI/simulation without cloud.
+  /// Set CKM_PRODUCTION=true at build time to require live Firebase/API.
+  static bool get offlineReviewMode {
+    const production = bool.fromEnvironment('CKM_PRODUCTION');
+    if (production) return false;
+    return const bool.fromEnvironment(
+      'CKM_OFFLINE_REVIEW',
+      defaultValue: true,
+    );
+  }
 }

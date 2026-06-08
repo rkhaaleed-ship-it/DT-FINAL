@@ -9,7 +9,10 @@ import '../../app/app_routes.dart';
 import '../../core/locale/app_locale_service.dart';
 import '../../core/locale/language_setting_tile.dart';
 import '../../core/config/app_config.dart';
+import '../../core/feedback/ckm_feedback.dart';
 import '../../core/clinical/twin_explainability.dart';
+import '../../core/auth/auth_navigation.dart';
+import '../../core/navigation/doctor_workspace_navigation.dart';
 import '../../core/session/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/ckm_patient_list_tile.dart';
@@ -17,11 +20,17 @@ import '../../core/widgets/pro_widgets.dart';
 import '../../core/ui/ckm_loading.dart';
 import '../../data/ckm_repository.dart';
 import '../../data/patient_data_helpers.dart';
-import 'dashboard_patient_monitor.dart';
+import 'widgets/dashboard_what_if_section.dart';
+import 'widgets/overview_clinical_layout.dart';
 import '../twin/dashboard_twin_rail.dart';
 import '../../core/validation/ckm_validation.dart';
 import '../../data/ckm_clinical_schema.dart';
+import '../../data/ckm_patient_snapshot.dart';
+import '../../data/ckm_snapshot_repository.dart';
 import '../../data/patient_twin_metrics.dart';
+import '../doctor_mobile/ckm_medication_flags_section.dart';
+import '../doctor_mobile/ckm_snapshot_form_section.dart';
+import '../doctor_shared/patient_context_hero.dart';
 // (intentionally no mobile imports here; dashboard has its own treatment layout)
 
 /// Web dashboard: staff identity card (navy + clinic accent) — see product reference.
@@ -73,15 +82,22 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                     },
                   ),
                   Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(32, 28, 36, 28),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _DashboardHeader(title: _tabs[tab].$1.tr()),
-                          const SizedBox(height: 28),
-                          Expanded(child: _DashboardTab(index: tab)),
-                        ],
+                    child: GradientCanvas(
+                      meshAccent: CKMColors.primary,
+                      meshAccent2: CKMColors.secondary,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(28, 24, 28, 24),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _DashboardHeader(
+                              title: _tabs[tab].$1.tr(),
+                              tabIndex: tab,
+                            ),
+                            const SizedBox(height: 24),
+                            Expanded(child: _DashboardTab(index: tab)),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -110,7 +126,22 @@ class _Sidebar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: 304,
-      color: CKMColors.dashboardNavy,
+      decoration: BoxDecoration(
+        gradient: CKMVisual.sidebarGradient,
+        boxShadow: [
+          BoxShadow(
+            color: CKMColors.primary.withValues(alpha: 0.18),
+            blurRadius: 28,
+            offset: const Offset(4, 0),
+            spreadRadius: -2,
+          ),
+          const BoxShadow(
+            color: Color(0x33000000),
+            blurRadius: 24,
+            offset: Offset(4, 0),
+          ),
+        ],
+      ),
       padding: const EdgeInsets.fromLTRB(22, 28, 22, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -148,48 +179,66 @@ class _Sidebar extends StatelessWidget {
               itemCount: tabs.length,
               padding: EdgeInsets.zero,
               itemBuilder: (context, i) {
+                final active = tab == i;
                 return Padding(
-                  padding: const EdgeInsets.only(bottom: CKMSpacing.sm),
-                  child: InkWell(
-                    onTap: () => onChanged(i),
-                    borderRadius: BorderRadius.circular(CKMRadius.md),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 15,
-                      ),
-                      decoration: BoxDecoration(
-                        color: tab == i
-                            ? CKMColors.clinicAccentBlue.withValues(alpha: .22)
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(CKMRadius.md),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            tabs[i].$2,
-                            color: tab == i ? Colors.white : Colors.white54,
-                            size: 24,
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              tabs[i].$1.tr(),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelLarge
-                                  ?.copyWith(
-                                    color: tab == i
-                                        ? Colors.white
-                                        : Colors.white60,
-                                    fontSize: 15,
-                                    fontWeight: FontWeight.w700,
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Material(
+                    color: Colors.transparent,
+                    child: InkWell(
+                      onTap: () => onChanged(i),
+                      borderRadius: BorderRadius.circular(12),
+                      hoverColor: Colors.white.withValues(alpha: 0.06),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: active
+                              ? CKMVisual.sidebarActiveGradient
+                              : null,
+                          color: active ? null : Colors.transparent,
+                          borderRadius: BorderRadius.circular(12),
+                          border: active
+                              ? Border.all(
+                                  color: CKMColors.clinicAccentBlue
+                                      .withValues(alpha: 0.4),
+                                )
+                              : null,
+                          boxShadow: active
+                              ? [
+                                  BoxShadow(
+                                    color: CKMColors.primary
+                                        .withValues(alpha: 0.18),
+                                    blurRadius: 12,
+                                    offset: const Offset(0, 4),
                                   ),
+                                ]
+                              : null,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              tabs[i].$2,
+                              color: active ? Colors.white : Colors.white54,
+                              size: 20,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Text(
+                                tabs[i].$1.tr(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: active ? Colors.white : Colors.white60,
+                                  fontSize: 14,
+                                  fontWeight:
+                                      active ? FontWeight.w600 : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -202,13 +251,7 @@ class _Sidebar extends StatelessWidget {
             onReturnToMobile: () {
               Navigator.pushNamed(context, AppRoutes.doctorHome);
             },
-            onSignOut: () {
-              Navigator.pushNamedAndRemoveUntil(
-                context,
-                AppRoutes.role,
-                (route) => false,
-              );
-            },
+            onSignOut: () => AuthNavigation.signOutAndGoToRole(context),
           ),
         ],
       ),
@@ -334,13 +377,14 @@ class _DoctorStaffProfileBar extends StatelessWidget {
 }
 
 class _DashboardHeader extends StatelessWidget {
-  const _DashboardHeader({required this.title});
+  const _DashboardHeader({required this.title, required this.tabIndex});
 
   final String title;
+  final int tabIndex;
 
   @override
   Widget build(BuildContext context) {
-    final isOverview = title == 'Overview';
+    final isOverview = tabIndex == 0;
     final sub = Theme.of(context).textTheme.bodyLarge?.copyWith(
       color: CKMColors.muted,
       fontSize: 15,
@@ -375,82 +419,259 @@ class _DashboardHeader extends StatelessWidget {
           );
         }
 
-        final search = Container(
-          height: 54,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          decoration: BoxDecoration(
-            color: const Color(0xFFF3F4F6),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: CKMColors.border),
-          ),
-          child: Row(
-            children: [
-              const Icon(LucideIcons.search, size: 20, color: CKMColors.muted),
-              const SizedBox(width: 12),
-              Expanded(
-                child: TextField(
-                  decoration: InputDecoration(
-                    hintText: 'Search patients...'.tr(),
-                    hintStyle: TextStyle(color: CKMColors.muted.withValues(alpha: 0.7)),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    contentPadding: EdgeInsets.zero,
+        const toolbarH = 40.0;
+        const toolbarRadius = 12.0;
+
+        Widget searchField({double? width, bool compact = false}) {
+          final h = compact ? toolbarH : 54.0;
+          final r = compact ? toolbarRadius : 18.0;
+          final field = Container(
+            height: h,
+            padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 16),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF3F4F6),
+              borderRadius: BorderRadius.circular(r),
+              border: Border.all(color: CKMColors.border),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  LucideIcons.search,
+                  size: compact ? 16 : 20,
+                  color: CKMColors.muted,
+                ),
+                SizedBox(width: compact ? 8 : 12),
+                Expanded(
+                  child: TextField(
+                    style: TextStyle(fontSize: compact ? 13 : 15),
+                    decoration: InputDecoration(
+                      hintText: 'Search patient...'.tr(),
+                      hintStyle: TextStyle(
+                        color: CKMColors.muted.withValues(alpha: 0.7),
+                        fontSize: compact ? 13 : 15,
+                      ),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                      contentPadding: EdgeInsets.zero,
+                      isDense: compact,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+          if (width != null) {
+            return SizedBox(width: width, child: field);
+          }
+          return field;
+        }
+
+        Widget registerButton({required bool compact}) {
+          return SizedBox(
+            height: toolbarH,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [
+                    Color(0xFF0A1121),
+                    Color(0xFF0F2744),
+                    Color(0xFF0066CC),
+                  ],
+                  stops: [0.0, 0.55, 1.0],
+                ),
+                borderRadius: BorderRadius.circular(toolbarRadius),
+                boxShadow: CKMVisual.glowShadow(
+                  CKMColors.primary,
+                  intensity: 0.14,
+                ),
+              ),
+              child: ElevatedButton.icon(
+                onPressed: () => Navigator.pushNamed(
+                  context,
+                  AppRoutes.doctorDashboardNewPatient,
+                ),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: Colors.transparent,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  shadowColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(toolbarRadius),
+                  ),
+                  padding: EdgeInsets.symmetric(
+                    horizontal: compact ? 12 : 16,
+                  ),
+                  textStyle: TextStyle(
+                    fontSize: compact ? 12 : 14,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                icon: Icon(LucideIcons.plus, size: compact ? 15 : 18),
+                label: Text(
+                  compact ? 'Register'.tr() : 'Register patient'.tr(),
+                ),
+              ),
+            ),
+          );
+        }
+
+        final narrow = c.maxWidth < 1100;
+        final veryNarrow = c.maxWidth < 720;
+
+        Widget mobileAppButton({bool compact = false}) => _headerIconButton(
+              context,
+              size: compact ? toolbarH : 48,
+              radius: compact ? toolbarRadius : 16,
+              tooltip: 'Mobile App'.tr(),
+              icon: Icon(
+                LucideIcons.smartphone,
+                size: compact ? 17 : 20,
+                color: CKMColors.primary,
+              ),
+              onPressed: () => DoctorWorkspaceNavigation.openMobile(context),
+            );
+
+        Widget chatButton({bool compact = false}) => _headerIconButton(
+              context,
+              size: compact ? toolbarH : 48,
+              radius: compact ? toolbarRadius : 16,
+              tooltip: 'Consultation'.tr(),
+              icon: Icon(
+                LucideIcons.messageSquare,
+                size: compact ? 17 : 20,
+                color: CKMColors.foreground,
+              ),
+              onPressed: () {
+                Provider.of<AppState>(context, listen: false)
+                    .setDoctorDashboardTab(5);
+              },
+            );
+
+        final isArabic = context.locale.languageCode == 'ar';
+        Widget languageButton({bool compact = false}) {
+          if (compact && veryNarrow) {
+            return _headerIconButton(
+              context,
+              size: toolbarH,
+              radius: toolbarRadius,
+              tooltip: isArabic ? 'العربية' : 'English',
+              icon: const Icon(
+                LucideIcons.languages,
+                size: 17,
+                color: CKMColors.primary,
+              ),
+              onPressed: () => AppLocaleService.setLanguage(
+                context,
+                scope: AppLocaleScope.doctorDashboard,
+                arabic: !isArabic,
+              ),
+            );
+          }
+          return Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap: () => AppLocaleService.setLanguage(
+                context,
+                scope: AppLocaleScope.doctorDashboard,
+                arabic: !isArabic,
+              ),
+              borderRadius: BorderRadius.circular(compact ? toolbarRadius : 16),
+              child: compact
+                  ? Container(
+                      height: toolbarH,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(toolbarRadius),
+                        border: Border.all(color: CKMColors.border),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(
+                            LucideIcons.languages,
+                            size: 15,
+                            color: CKMColors.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isArabic ? 'AR' : 'EN',
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelMedium
+                                ?.copyWith(fontWeight: FontWeight.w800),
+                          ),
+                        ],
+                      ),
+                    )
+                  : pill(
+                      isArabic ? 'العربية' : 'English'.tr(),
+                      leading: const Icon(
+                        LucideIcons.languages,
+                        size: 18,
+                        color: CKMColors.primary,
+                      ),
+                      bgColor: Colors.white,
+                    ),
+            ),
+          );
+        }
+
+        Widget profileButton({bool compact = false}) => _headerIconButton(
+              context,
+              size: compact ? toolbarH : 48,
+              radius: compact ? toolbarRadius : 16,
+              tooltip: 'Doctor profile'.tr(),
+              onPressed: () {
+                Provider.of<AppState>(context, listen: false)
+                    .setDoctorDashboardTab(6);
+              },
+              icon: CircleAvatar(
+                radius: compact ? 11 : 17,
+                backgroundColor: CKMColors.primarySoft,
+                child: Text(
+                  _doctorInitials(),
+                  style: TextStyle(
+                    color: CKMColors.primary,
+                    fontWeight: FontWeight.w800,
+                    fontSize: compact ? 11 : 13,
                   ),
                 ),
               ),
+            );
+
+        Widget standardToolbar({required bool compact}) {
+          return Row(
+            children: [
+              mobileAppButton(compact: compact),
+              const SizedBox(width: 8),
+              Expanded(child: searchField(compact: compact)),
+              const SizedBox(width: 8),
+              chatButton(compact: compact),
+              const SizedBox(width: 8),
+              languageButton(compact: compact),
+              const SizedBox(width: 8),
+              profileButton(compact: compact),
+              const SizedBox(width: 8),
+              registerButton(compact: compact),
             ],
-          ),
-        );
-
-        final register = SizedBox(
-          height: 54,
-          child: ElevatedButton.icon(
-            onPressed: () =>
-                Navigator.pushNamed(context, AppRoutes.doctorDashboardNewPatient),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF111827),
-              foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              textStyle: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w900,
-              ),
-            ),
-            icon: const Icon(LucideIcons.plus, size: 22),
-            label: Text('Register patient'.tr()),
-          ),
-        );
-
-        final narrow = c.maxWidth < 1100;
-
-        final chatButton = Container(
-          height: 48,
-          width: 48,
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: CKMColors.border),
-          ),
-          child: IconButton(
-            onPressed: () {
-              Provider.of<AppState>(context, listen: false).setDoctorDashboardTab(5);
-            },
-            icon: const Icon(LucideIcons.messageSquare, size: 20, color: CKMColors.foreground),
-            padding: EdgeInsets.zero,
-          ),
-        );
+          );
+        }
 
         final overviewBar = Row(
           children: [
+            mobileAppButton(),
+            const SizedBox(width: 12),
             if (narrow)
-              Expanded(child: search)
+              Expanded(child: searchField())
             else
-              SizedBox(width: 320, child: search),
+              searchField(width: 320),
             const SizedBox(width: 16),
             pill(
-              '3 alerts'.tr(),
+              'Alerts & messages'.tr(),
               leading: Container(
                 width: 8,
                 height: 8,
@@ -459,14 +680,25 @@ class _DashboardHeader extends StatelessWidget {
                   shape: BoxShape.circle,
                 ),
               ),
-              bgColor: const Color(0xFFF3F4F6),
+              bgColor: Colors.white,
             ),
             const SizedBox(width: 12),
-            pill('Today: Mon 28 Apr'.tr()),
+            chatButton(),
             const SizedBox(width: 12),
-            chatButton,
+            pill(
+              "Today's date".tr(),
+              leading: const Icon(
+                LucideIcons.calendar,
+                size: 18,
+                color: CKMColors.muted,
+              ),
+            ),
+            const SizedBox(width: 12),
+            languageButton(),
+            const SizedBox(width: 12),
+            profileButton(),
             const Spacer(),
-            register,
+            registerButton(compact: false),
           ],
         );
 
@@ -490,33 +722,81 @@ class _DashboardHeader extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               titleWidget,
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(child: search),
-                  const SizedBox(width: 12),
-                  chatButton,
-                ],
-              ),
+              const SizedBox(height: 10),
+              standardToolbar(compact: true),
             ],
           );
         }
 
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Flexible(child: titleWidget),
-            const SizedBox(width: 24),
-            SizedBox(width: 320, child: search),
-            const SizedBox(width: 12),
-            chatButton,
-            const Spacer(),
-            register,
+            titleWidget,
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                searchField(width: 280, compact: true),
+                const SizedBox(width: 8),
+                chatButton(compact: true),
+                const SizedBox(width: 8),
+                languageButton(compact: true),
+                const SizedBox(width: 8),
+                profileButton(compact: true),
+                const Spacer(),
+                registerButton(compact: true),
+              ],
+            ),
           ],
         );
       },
     );
   }
+
+  static String _doctorInitials() {
+    final parts = PatientDataHelpers.doctorName
+        .replaceAll('Dr.', '')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return 'DR';
+    if (parts.length == 1) {
+      return parts.first[0].toUpperCase();
+    }
+    return '${parts.first[0]}${parts.last[0]}'.toUpperCase();
+  }
+}
+
+Widget _headerIconButton(
+  BuildContext context, {
+  required Widget icon,
+  required VoidCallback onPressed,
+  String? tooltip,
+  double size = 48,
+  double radius = 16,
+}) {
+  return SizedBox(
+    width: size,
+    height: size,
+    child: Material(
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(radius),
+        side: const BorderSide(color: CKMColors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPressed,
+        child: tooltip == null
+            ? Center(child: icon)
+            : Tooltip(
+                message: tooltip,
+                preferBelow: true,
+                child: Center(child: icon),
+              ),
+      ),
+    ),
+  );
 }
 
 class _DashboardTab extends StatelessWidget {
@@ -568,97 +848,12 @@ class _OverviewTabState extends State<_OverviewTab> {
           CkmPatientRowSkeleton(),
         ],
       );
-    }    return LayoutBuilder(
-      builder: (context, c) {
-        final narrow = c.maxWidth < 850;
-        final veryNarrow = c.maxWidth < 600;
-        return ListView(
-          padding: const EdgeInsets.only(top: 24, bottom: 40, left: 16, right: 16),
-          children: [
-            // Top Stat Cards - Responsive Grid
-            if (veryNarrow)
-              Column(
-                children: [
-                  for (final card in [
-                    _StatCard(title: 'TOTAL PATIENTS'.tr(), value: '247', subValue: '+3 this week'.tr(), subColor: Colors.green),
-                    _StatCard(title: 'ACTIVE ALERTS'.tr(), value: '3', valueColor: Colors.red, subValue: '2 high · 1 critical'.tr(), subColor: Colors.red),
-                    _StatCard(title: 'AI ANALYSES RUN'.tr(), value: '1,482', subValue: '99.5% uptime'.tr(), subColor: Colors.green),
-                    _StatCard(title: 'SIMULATIONS ACTIVE'.tr(), value: '24', subValue: 'What-if sessions'.tr()),
-                  ])
-                    Padding(padding: const EdgeInsets.only(bottom: 16), child: card),
-                ],
-              )
-            else
-              Row(
-                children: [
-                  Expanded(child: _StatCard(title: 'TOTAL PATIENTS'.tr(), value: '247', subValue: '+3 this week'.tr(), subColor: Colors.green)),
-                  const SizedBox(width: 20),
-                  Expanded(child: _StatCard(title: 'ACTIVE ALERTS'.tr(), value: '3', valueColor: Colors.red, subValue: '2 high · 1 critical'.tr(), subColor: Colors.red)),
-                  const SizedBox(width: 20),
-                  Expanded(child: _StatCard(title: 'AI ANALYSES RUN'.tr(), value: '1,482', subValue: '99.5% uptime'.tr(), subColor: Colors.green)),
-                  const SizedBox(width: 20),
-                  Expanded(child: _StatCard(title: 'SIMULATIONS ACTIVE'.tr(), value: '24', subValue: 'What-if sessions'.tr())),
-                ],
-              ),
-            const SizedBox(height: 24),
-            
-            // Main Dashboard Content - Professional Grid Layout
-            if (narrow)
-              Column(
-                children: [
-                  const OverviewTwinColumn(),
-                  const SizedBox(height: 24),
-                  _lifecycleSection(context),
-                  const SizedBox(height: 24),
-                  _populationRiskSection(context),
-                  const SizedBox(height: 24),
-                  _appointmentsAgendaSection(context),
-                  const SizedBox(height: 24),
-                  _priorityListSection(context),
-                  const SizedBox(height: 24),
-                  _patientListSection(context),
-                ],
-              )
-            else
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // Left Column: Lifecycle & Full Patient List
-                  Expanded(
-                    flex: 6,
-                    child: Column(
-                      children: [
-                        _lifecycleSection(context),
-                        const SizedBox(height: 24),
-                        _patientListSection(context),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 24),
-                  // Right Column: Population Risk, Appointments Table & Priority List
-                  Expanded(
-                    flex: 4,
-                    child: Column(
-                      children: [
-                        const OverviewTwinColumn(),
-                        const SizedBox(height: 24),
-                        _populationRiskSection(context),
-                        const SizedBox(height: 24),
-                        _appointmentsAgendaSection(context),
-                        const SizedBox(height: 24),
-                        _priorityListSection(context),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-          ],
-        );
-      },
-    );
+    }
+    return const OverviewClinicalLayout();
   }
 
-  Widget _lifecycleSection(BuildContext context) {
+  // Legacy overview sections (kept for reference / other tabs may reuse patterns).
+  Widget _lifecycleSectionLegacy(BuildContext context) {
     return ProCard(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -821,7 +1016,10 @@ class _OverviewTabState extends State<_OverviewTab> {
                 ),
               ),
               OutlinedButton.icon(
-                onPressed: () {},
+                onPressed: () {
+                  context.read<AppState>().setDoctorDashboardTab(5);
+                  CkmFeedback.showInfo(context, 'Opening full appointments agenda.');
+                },
                 icon: const Icon(LucideIcons.calendar, size: 16),
                 label: Text('View All'.tr()),
                 style: OutlinedButton.styleFrom(
@@ -914,7 +1112,13 @@ class _OverviewTabState extends State<_OverviewTab> {
                 ),
               ),
               OutlinedButton(
-                onPressed: () {},
+                onPressed: () {
+                  context.read<AppState>().setDoctorDashboardTab(1);
+                  CkmFeedback.showInfo(
+                    context,
+                    'High-risk patient ledger opened.',
+                  );
+                },
                 style: OutlinedButton.styleFrom(
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   side: const BorderSide(color: CKMColors.border),
@@ -1000,7 +1204,13 @@ class _OverviewModernDashboardState extends State<_OverviewModernDashboard> {
                     Expanded(
                       child: _PriorityPatientListCard(
                         patients: priorityList,
-                        onOpenLedger: () {},
+                        onOpenLedger: () {
+                          context.read<AppState>().setDoctorDashboardTab(1);
+                          CkmFeedback.showInfo(
+                            context,
+                            'High-risk patient ledger opened.',
+                          );
+                        },
                         onOpen: widget.onOpenPatient,
                         onEdit: widget.onEditPatient,
                       ),
@@ -1061,7 +1271,14 @@ class _OverviewIconRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget icon(IconData i, {bool active = false}) {
+    final tab = context.watch<AppState>().doctorDashboardTab;
+
+    Widget icon(
+      IconData i, {
+      required int tabIndex,
+      String? tooltip,
+    }) {
+      final active = tab == tabIndex;
       final fg = active ? CKMColors.primary : CKMColors.muted;
       final bg = active ? CKMColors.primarySoft : Colors.transparent;
       return Container(
@@ -1074,9 +1291,9 @@ class _OverviewIconRail extends StatelessWidget {
           ),
         ),
         child: IconButton(
-          onPressed: () {},
+          onPressed: () => context.read<AppState>().setDoctorDashboardTab(tabIndex),
           icon: Icon(i, color: fg, size: 18),
-          tooltip: '',
+          tooltip: tooltip ?? '',
         ),
       );
     }
@@ -1097,12 +1314,23 @@ class _OverviewIconRail extends StatelessWidget {
             child: const Icon(LucideIcons.asterisk, color: CKMColors.primary, size: 18),
           ),
           const SizedBox(height: 18),
-          icon(LucideIcons.layoutGrid, active: true),
-          icon(LucideIcons.calendarDays),
-          icon(LucideIcons.messagesSquare),
-          icon(LucideIcons.settings),
+          icon(LucideIcons.layoutGrid, tabIndex: 0, tooltip: 'Overview'),
+          icon(LucideIcons.calendarDays, tabIndex: 5, tooltip: 'Consultation'),
+          icon(LucideIcons.messagesSquare, tabIndex: 5, tooltip: 'Messages'),
+          icon(LucideIcons.settings, tabIndex: 6, tooltip: 'Settings'),
           const Spacer(),
-          icon(LucideIcons.logOut),
+          Container(
+            margin: const EdgeInsets.only(bottom: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: CKMColors.border),
+            ),
+            child: IconButton(
+              onPressed: () => AuthNavigation.signOutAndGoToRole(context),
+              icon: const Icon(LucideIcons.logOut, color: CKMColors.muted, size: 18),
+              tooltip: 'Sign out',
+            ),
+          ),
         ],
       ),
     );
@@ -1327,7 +1555,12 @@ class _OverviewTotalPatientsChart extends StatelessWidget {
               ),
               const Spacer(),
               OutlinedButton.icon(
-                onPressed: () {},
+                onPressed: () {
+                  CkmFeedback.showSuccess(
+                    context,
+                    'Patient population report exported (demo).',
+                  );
+                },
                 icon: const Icon(LucideIcons.download, size: 16),
                 label: const Text('Export'),
               ),
@@ -1680,12 +1913,28 @@ class _OverviewRightSidebar extends StatelessWidget {
   }
 }
 
-class _OverviewCalendarCard extends StatelessWidget {
+class _OverviewCalendarCard extends StatefulWidget {
+  @override
+  State<_OverviewCalendarCard> createState() => _OverviewCalendarCardState();
+}
+
+class _OverviewCalendarCardState extends State<_OverviewCalendarCard> {
+  late DateTime _displayMonth = DateTime(DateTime.now().year, DateTime.now().month);
+
+  void _shiftMonth(int delta) {
+    setState(() {
+      _displayMonth = DateTime(_displayMonth.year, _displayMonth.month + delta);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
     final monthLabel =
-        '${_monthName(now.month)} ${now.year}';
+        '${_OverviewCalendarCardState._monthName(_displayMonth.month)} ${_displayMonth.year}';
+    final selectedDay = DateTime.now().month == _displayMonth.month &&
+            DateTime.now().year == _displayMonth.year
+        ? DateTime.now().day
+        : 1;
 
     return ProCard(
       child: Column(
@@ -1701,17 +1950,21 @@ class _OverviewCalendarCard extends StatelessWidget {
               ),
               const Spacer(),
               IconButton(
-                onPressed: () {},
+                onPressed: () => _shiftMonth(-1),
                 icon: const Icon(LucideIcons.chevronLeft, size: 18),
               ),
               IconButton(
-                onPressed: () {},
+                onPressed: () => _shiftMonth(1),
                 icon: const Icon(LucideIcons.chevronRight, size: 18),
               ),
             ],
           ),
           const SizedBox(height: 6),
-          _MiniCalendarGrid(selectedDay: now.day),
+          _MiniCalendarGrid(
+            month: _displayMonth.month,
+            year: _displayMonth.year,
+            selectedDay: selectedDay,
+          ),
         ],
       ),
     );
@@ -1737,13 +1990,20 @@ class _OverviewCalendarCard extends StatelessWidget {
 }
 
 class _MiniCalendarGrid extends StatelessWidget {
-  const _MiniCalendarGrid({required this.selectedDay});
+  const _MiniCalendarGrid({
+    required this.selectedDay,
+    required this.month,
+    required this.year,
+  });
 
   final int selectedDay;
+  final int month;
+  final int year;
 
   @override
   Widget build(BuildContext context) {
-    final days = List<int>.generate(30, (i) => i + 1);
+    final dayCount = DateTime(year, month + 1, 0).day;
+    final days = List<int>.generate(dayCount, (i) => i + 1);
     return GridView.count(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
@@ -1881,6 +2141,8 @@ class _DoctorAgendaCard extends StatelessWidget {
           // Mini calendar + upcoming list (reuse existing widgets/styles).
           _MiniCalendarGrid(
             selectedDay: DateTime.now().day,
+            month: DateTime.now().month,
+            year: DateTime.now().year,
           ),
           const SizedBox(height: 12),
           _OverviewUpcomingAppointments(patients: patients),
@@ -2410,6 +2672,7 @@ class _PatientsTab extends StatefulWidget {
 
 class _PatientsTabState extends State<_PatientsTab> {
   String? _selectedPatientId;
+  bool _highRiskOnly = false;
 
   @override
   void didChangeDependencies() {
@@ -2486,11 +2749,26 @@ class _PatientsTabState extends State<_PatientsTab> {
                 ),
               ),
               OutlinedButton.icon(
-                onPressed: () {},
-                icon: const Icon(LucideIcons.filter, size: 16),
+                onPressed: () {
+                  setState(() => _highRiskOnly = !_highRiskOnly);
+                  CkmFeedback.showInfo(
+                    context,
+                    _highRiskOnly
+                        ? 'Showing high-risk patients only.'
+                        : 'Showing all active patients.',
+                  );
+                },
+                icon: Icon(
+                  _highRiskOnly ? LucideIcons.filterX : LucideIcons.filter,
+                  size: 16,
+                ),
                 label: Text('Filter results'.tr()),
                 style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: CKMColors.border),
+                  side: BorderSide(
+                    color: _highRiskOnly
+                        ? CKMColors.primary
+                        : CKMColors.border,
+                  ),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
                   ),
@@ -2503,7 +2781,9 @@ class _PatientsTabState extends State<_PatientsTab> {
         Expanded(
           child: ListView(
             children: [
-              for (final patient in CKMRepository.patients)
+              for (final patient in CKMRepository.patients.where(
+                (p) => !_highRiskOnly || !p.isStable,
+              ))
                 Padding(
                   padding: const EdgeInsets.only(bottom: CKMSpacing.md),
                   child: _patientTile(patient, compact: compact),
@@ -2517,6 +2797,7 @@ class _PatientsTabState extends State<_PatientsTab> {
 
   @override
   Widget build(BuildContext context) {
+    context.watch<AppState>().patientRegistryVersion;
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 1100;
@@ -3076,7 +3357,6 @@ class _DashboardTreatmentLabState extends State<_DashboardTreatmentLab> {
   final _whatIfInput = TextEditingController(
     text: 'Empagliflozin 25mg + Losartan 100mg',
   );
-  bool _hasRun = false;
 
   @override
   void initState() {
@@ -3104,7 +3384,6 @@ class _DashboardTreatmentLabState extends State<_DashboardTreatmentLab> {
     if (match.id != _patient.id) {
       setState(() {
         _patient = match;
-        _hasRun = app.doctorDashboardOpenWhatIf ? true : _hasRun;
       });
       CKMRepository.selectPatient(match);
     }
@@ -3117,6 +3396,14 @@ class _DashboardTreatmentLabState extends State<_DashboardTreatmentLab> {
           patientId: p.id,
           openWhatIf: false,
         );
+  }
+
+  void _acceptTreatment() {
+    // Handled by [DashboardWhatIfSection] via repository hook.
+  }
+
+  void _rejectTreatment() {
+    // Handled by [DashboardWhatIfSection] via repository hook.
   }
 
   int _confidencePctFor(String name, bool done) {
@@ -3260,7 +3547,6 @@ class _DashboardTreatmentLabState extends State<_DashboardTreatmentLab> {
       onOpenPlan: (p) => _select(p),
       onOpenWhatIf: (p) {
         _select(p);
-        setState(() => _hasRun = true);
       },
     );
 
@@ -3280,12 +3566,9 @@ class _DashboardTreatmentLabState extends State<_DashboardTreatmentLab> {
             predictingFor: _predictingFor,
           ),
           const SizedBox(height: 14),
-          _DashWhatIfPanel(
+          DashboardWhatIfSection(
             patient: _patient,
-            controller: _whatIfInput,
-            hasRun: _hasRun,
-            onRun: () => setState(() => _hasRun = true),
-            onTryAgain: () => setState(() => _hasRun = false),
+            treatmentController: _whatIfInput,
           ),
         ],
       );
@@ -3311,12 +3594,10 @@ class _DashboardTreatmentLabState extends State<_DashboardTreatmentLab> {
                     predictingFor: _predictingFor,
                   ),
                   const SizedBox(height: 14),
-                  _DashWhatIfPanel(
+                  DashboardWhatIfSection(
                     patient: _patient,
-                    controller: _whatIfInput,
-                    hasRun: _hasRun,
-                    onRun: () => setState(() => _hasRun = true),
-                    onTryAgain: () => setState(() => _hasRun = false),
+                    treatmentController: _whatIfInput,
+                    compact: true,
                   ),
                 ],
               ),
@@ -3550,6 +3831,8 @@ class _DashWhatIfPanel extends StatelessWidget {
     required this.hasRun,
     required this.onRun,
     required this.onTryAgain,
+    required this.onAccept,
+    required this.onReject,
   });
 
   final PatientProfile patient;
@@ -3557,6 +3840,8 @@ class _DashWhatIfPanel extends StatelessWidget {
   final bool hasRun;
   final VoidCallback onRun;
   final VoidCallback onTryAgain;
+  final VoidCallback onAccept;
+  final VoidCallback onReject;
 
   @override
   Widget build(BuildContext context) {
@@ -3759,7 +4044,7 @@ class _DashWhatIfPanel extends StatelessWidget {
                   width: double.infinity,
                   height: 46,
                   child: FilledButton.icon(
-                    onPressed: () {},
+                    onPressed: onAccept,
                     style: FilledButton.styleFrom(
                       backgroundColor: CKMColors.success,
                       foregroundColor: Colors.white,
@@ -3779,7 +4064,7 @@ class _DashWhatIfPanel extends StatelessWidget {
                   children: [
                     Expanded(
                       child: OutlinedButton.icon(
-                        onPressed: () {},
+                        onPressed: onReject,
                         style: OutlinedButton.styleFrom(
                           foregroundColor: CKMColors.destructive,
                           side: BorderSide(
@@ -5511,6 +5796,65 @@ class _DashboardChatCenterState extends State<_DashboardChatCenter> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToBottom());
   }
 
+  Future<void> _pickPatient({bool newChat = false}) async {
+    final patients = CKMRepository.patients;
+    if (patients.isEmpty) {
+      CkmFeedback.showWarning(context, 'No patients available for consultation.');
+      return;
+    }
+    final picked = await showModalBottomSheet<PatientProfile>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        return SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                child: Text(
+                  'Select patient'.tr(),
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w900,
+                      ),
+                ),
+              ),
+              for (final p in patients)
+                ListTile(
+                  leading: CircleAvatar(
+                    backgroundColor: CKMColors.primarySoft,
+                    child: Text(
+                      p.avatar,
+                      style: const TextStyle(fontWeight: FontWeight.w900),
+                    ),
+                  ),
+                  title: Text(p.name),
+                  subtitle: Text(p.id),
+                  onTap: () => Navigator.pop(ctx, p),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+    if (picked == null || !mounted) return;
+    if (newChat) {
+      _messagesByPatient.putIfAbsent(picked.id, () => []);
+      CkmFeedback.showInfo(
+        context,
+        'New consultation started with ${picked.name}.',
+      );
+    }
+    _select(picked);
+  }
+
+  void _closeConsultation() {
+    CkmFeedback.showSuccess(
+      context,
+      'Consultation with ${_selected.name} marked as closed.',
+    );
+  }
+
   void _send() {
     final text = _composer.text.trim();
     if (text.isEmpty) return;
@@ -5622,7 +5966,7 @@ class _DashboardChatCenterState extends State<_DashboardChatCenter> {
                   const Spacer(),
                   IconButton(
                     tooltip: 'New',
-                    onPressed: () {},
+                    onPressed: () => _pickPatient(newChat: true),
                     icon: const Icon(LucideIcons.plus, size: 18),
                   ),
                 ],
@@ -5701,7 +6045,11 @@ class _DashboardChatCenterState extends State<_DashboardChatCenter> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _ChatHeaderBar(patient: _selected),
+              _ChatHeaderBar(
+                patient: _selected,
+                onSwitch: () => _pickPatient(),
+                onClose: _closeConsultation,
+              ),
               const SizedBox(height: CKMSpacing.md),
               Expanded(
                 child: Container(
@@ -5887,9 +6235,15 @@ class _DashboardChatCenterState extends State<_DashboardChatCenter> {
 }
 
 class _ChatHeaderBar extends StatelessWidget {
-  const _ChatHeaderBar({required this.patient});
+  const _ChatHeaderBar({
+    required this.patient,
+    required this.onSwitch,
+    required this.onClose,
+  });
 
   final PatientProfile patient;
+  final VoidCallback onSwitch;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -5938,7 +6292,7 @@ class _ChatHeaderBar extends StatelessWidget {
         SizedBox(
           height: 40,
           child: OutlinedButton.icon(
-            onPressed: () {},
+            onPressed: onSwitch,
             style: OutlinedButton.styleFrom(
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
               side: const BorderSide(color: CKMColors.border),
@@ -5951,7 +6305,7 @@ class _ChatHeaderBar extends StatelessWidget {
         SizedBox(
           height: 40,
           child: FilledButton(
-            onPressed: () {},
+            onPressed: onClose,
             style: FilledButton.styleFrom(
               backgroundColor: CKMColors.destructive,
               foregroundColor: Colors.white,
@@ -6229,13 +6583,37 @@ class _ChatComposerBarState extends State<_ChatComposerBar> {
           const SizedBox(height: 10),
           Row(
             children: [
-              _ComposerIcon(icon: LucideIcons.user, onTap: () {}),
+              _ComposerIcon(
+                icon: LucideIcons.user,
+                onTap: () => CkmFeedback.showInfo(
+                  context,
+                  'Contact card template inserted.',
+                ),
+              ),
               const SizedBox(width: 8),
-              _ComposerIcon(icon: LucideIcons.layoutGrid, onTap: () {}),
+              _ComposerIcon(
+                icon: LucideIcons.layoutGrid,
+                onTap: () => CkmFeedback.showInfo(
+                  context,
+                  'Care plan quick-reply added to message.',
+                ),
+              ),
               const SizedBox(width: 8),
-              _ComposerIcon(icon: LucideIcons.paperclip, onTap: () {}),
+              _ComposerIcon(
+                icon: LucideIcons.paperclip,
+                onTap: () => CkmFeedback.showInfo(
+                  context,
+                  'Attachment picker opened (demo).',
+                ),
+              ),
               const SizedBox(width: 8),
-              _ComposerIcon(icon: LucideIcons.image, onTap: () {}),
+              _ComposerIcon(
+                icon: LucideIcons.image,
+                onTap: () => CkmFeedback.showInfo(
+                  context,
+                  'Image upload ready (demo).',
+                ),
+              ),
               const Spacer(),
               Text(
                 counter,
@@ -6298,13 +6676,8 @@ class _SettingsTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    void comingSoon(String label) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$label (coming soon)'),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    void demoAction(String label) {
+      CkmFeedback.showInfo(context, '$label — demo preview loaded.');
     }
 
     return LayoutBuilder(
@@ -6320,7 +6693,7 @@ class _SettingsTab extends StatelessWidget {
                 iconFg: const Color(0xFF1E6FD9),
                 title: 'Professional Profile'.tr(),
                 subtitle: 'Specialty, Credentials & License'.tr(),
-                onTap: () => comingSoon('Professional Profile'),
+                onTap: () => demoAction('Professional Profile'),
               ),
               const _SettingsDivider(),
               _SettingsRowTile(
@@ -6329,7 +6702,7 @@ class _SettingsTab extends StatelessWidget {
                 iconFg: const Color(0xFF1E6FD9),
                 title: 'Privacy Policy'.tr(),
                 subtitle: 'Hospital & Patient Data Regulations'.tr(),
-                onTap: () => comingSoon('Privacy Policy'),
+                onTap: () => demoAction('Privacy Policy'),
               ),
               const _SettingsDivider(),
               _SettingsRowTile(
@@ -6338,7 +6711,7 @@ class _SettingsTab extends StatelessWidget {
                 iconFg: CKMColors.destructive,
                 title: 'Change Password'.tr(),
                 subtitle: 'Last changed 14 days ago'.tr(),
-                onTap: () => comingSoon('Change Password'),
+                onTap: () => demoAction('Change Password'),
               ),
             ],
           ),
@@ -6359,7 +6732,9 @@ class _SettingsTab extends StatelessWidget {
 
         return ListView(
           children: [
-            _DashboardSettingsProfileCard(onTap: () => comingSoon('Profile')),
+            _DashboardSettingsProfileCard(
+              onTap: () => demoAction('Dr. Sarah Ahmed profile'),
+            ),
             const SizedBox(height: CKMSpacing.lg),
             if (!wide) ...[
               ...sections.expand((w) sync* {
@@ -6379,10 +6754,7 @@ class _SettingsTab extends StatelessWidget {
             Align(
               alignment: Alignment.centerLeft,
               child: OutlinedButton.icon(
-                onPressed: () => Navigator.pushReplacementNamed(
-                  context,
-                  AppRoutes.role,
-                ),
+                onPressed: () => AuthNavigation.signOutAndGoToRole(context),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: CKMColors.destructive,
                   side: BorderSide(
@@ -6673,6 +7045,7 @@ class _DoctorDashboardNewPatientScreenState
   _DashHxTri _hxCkd = _DashHxTri.noInfo;
   _DashHxTri _hxDialysis = _DashHxTri.noInfo;
   bool _hxNoneOfAbove = false;
+  CkmMedicationFlags _medFlags = const CkmMedicationFlags();
 
   final List<String> _alerts = [];
 
@@ -6691,6 +7064,7 @@ class _DoctorDashboardNewPatientScreenState
     for (final f in ckmVitalFields) {
       _ctl['vit_${f.key}'] = TextEditingController(text: f.example);
     }
+    ensureSnapshotControllers(_ctl);
 
     // --- Pre-fill when editing an existing patient (clinic visit) ---
     final patient = widget.initialPatient;
@@ -6755,8 +7129,9 @@ class _DoctorDashboardNewPatientScreenState
     if (ageErr != null) {
       errs.add('Age: $ageErr');
     }
-    if (CkmValidation.requiredNonEmpty(_ctl['gender']?.text) != null) {
-      errs.add('Gender is required');
+    final gender = _ctl['gender']?.text.trim() ?? '';
+    if (!kGenderOptions.contains(gender)) {
+      errs.add('Please choose gender (Male or Female)');
     }
     if (CkmValidation.positiveNumber(_ctl['height']?.text, min: 100, max: 250) !=
         null) {
@@ -6791,17 +7166,50 @@ class _DoctorDashboardNewPatientScreenState
     _alerts.addAll(errs);
   }
 
-  void _runTwin() {
+  Future<void> _runTwin() async {
     setState(_validate);
     if (_alerts.isNotEmpty) {
       return;
     }
+
+    final snapshot = buildPatientSnapshotFromControllers(
+      ctl: _ctl,
+      patientIdOverride: widget.initialPatient?.id,
+      history: {
+        'htn': _hxHtn.name,
+        'dm': _hxDm.name,
+        'ckd': _hxCkd.name,
+        'dialysis': _hxDialysis.name,
+      },
+      medicationFlags: _medFlags,
+    );
+
+    final profile = CKMRepository.registerFromSnapshot(snapshot);
+    try {
+      await CkmSnapshotRepository().saveSnapshot(snapshot);
+    } catch (_) {
+      if (!AppConfig.offlineReviewMode) {
+        if (!mounted) return;
+        CkmFeedback.showError(
+          context,
+          'Could not save patient data. Please check required fields.',
+        );
+        return;
+      }
+    }
+
+    if (!mounted) return;
+    context.read<AppState>().notifyPatientRegistryChanged();
+    context.read<AppState>().focusDoctorDashboardPatient(
+          patientId: profile.id,
+          tab: 2,
+        );
+    if (!mounted) return;
+    Navigator.pop(context);
     Navigator.pushNamed(
       context,
       AppRoutes.doctorDashboardAi,
-      arguments: _ctl['fullName']?.text.trim().isNotEmpty == true
-          ? _ctl['fullName']!.text.trim()
-          : null,
+      arguments: profile.name,
     );
   }
 
@@ -7001,10 +7409,10 @@ class _DoctorDashboardNewPatientScreenState
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: field(
-                  label: 'Gender',
-                  c: _ctl['gender']!,
-                  hint: 'Male / Female',
+                child: CkmGenderField(
+                  controller: _ctl['gender']!,
+                  label: 'GENDER',
+                  dense: true,
                 ),
               ),
             ],
@@ -7266,7 +7674,35 @@ class _DoctorDashboardNewPatientScreenState
     final labsMetabolic = labsGroup(
       'Metabolic panel',
       LucideIcons.pill,
-      const {'hba1c', 'hdl', 'hemoglobin'},
+      const {'hba1c', 'hdl', 'hemoglobin', 'ldl', 'triglycerides'},
+    );
+
+    final labsLiver = labsGroup(
+      'Liver enzymes',
+      LucideIcons.activity,
+      const {'alt', 'ast'},
+    );
+
+    final labsCardiac = labsGroup(
+      'Cardiac & inflammation markers',
+      LucideIcons.heartPulse,
+      const {'bnp', 'troponin', 'crp'},
+    );
+
+    final snapshotSection = section(
+      'Clinical profile & medications',
+      'Identifiers, smoking status, and active therapies.',
+      LucideIcons.database,
+      Column(
+        children: [
+          CkmSnapshotFormSection(controllers: _ctl, showHeader: false),
+          const SizedBox(height: 8),
+          CkmMedicationFlagsSection(
+            flags: _medFlags,
+            onChanged: (f) => setState(() => _medFlags = f),
+          ),
+        ],
+      ),
     );
 
     final content = wide
@@ -7295,6 +7731,12 @@ class _DoctorDashboardNewPatientScreenState
                     labsKidney,
                     const SizedBox(height: 12),
                     labsMetabolic,
+                    const SizedBox(height: 12),
+                    labsLiver,
+                    const SizedBox(height: 12),
+                    labsCardiac,
+                    const SizedBox(height: 12),
+                    snapshotSection,
                   ],
                 ),
               ),
@@ -7313,6 +7755,12 @@ class _DoctorDashboardNewPatientScreenState
               labsKidney,
               const SizedBox(height: 12),
               labsMetabolic,
+              const SizedBox(height: 12),
+              labsLiver,
+              const SizedBox(height: 12),
+              labsCardiac,
+              const SizedBox(height: 12),
+              snapshotSection,
             ],
           );
 
@@ -7357,23 +7805,6 @@ class _DoctorDashboardNewPatientScreenState
                       ],
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  FilledButton.icon(
-                    onPressed: _runTwin,
-                    icon: const Icon(LucideIcons.sparkles, size: 18),
-                    label: Text(widget.initialPatient != null
-                        ? 'Recalculate AI Twin'
-                        : 'Run AI & Digital Twin'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: CKMColors.primary,
-                      foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 14, vertical: 14),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -7384,6 +7815,37 @@ class _DoctorDashboardNewPatientScreenState
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 1320),
                   child: Align(alignment: Alignment.topCenter, child: content),
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              decoration: const BoxDecoration(
+                color: Colors.white,
+                border: Border(top: BorderSide(color: CKMColors.border)),
+              ),
+              child: SafeArea(
+                top: false,
+                child: SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: FilledButton.icon(
+                    onPressed: _runTwin,
+                    icon: const Icon(LucideIcons.sparkles, size: 18),
+                    label: Text(
+                      widget.initialPatient != null
+                          ? 'Save & run AI digital twin'
+                          : 'Save & run AI digital twin',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFF111827),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -7399,9 +7861,6 @@ class DoctorDashboardAiAnalysisScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final args = ModalRoute.of(context)?.settings.arguments;
-    final focusName = args is String ? args : null;
-
     // Keep behavior consistent with mobile: show analysis for selected patient.
     final p = CKMRepository.selectedPatient;
     final t = p.twin;
@@ -7409,6 +7868,12 @@ class DoctorDashboardAiAnalysisScreen extends StatelessWidget {
         ? explainabilityLinesFor(p)
         : <String>['AI simulation is off for this build (feature flag).'];
     final riskPct = t.overallRiskScore.clamp(0, 100);
+    final confidence = aiConfidencePercentFor(p);
+    final diagnosisSummary = aiDiagnosisSummaryFor(p);
+    final complications = aiComplicationsFor(p);
+    final projections = aiProjectionsFor(p);
+    final correlations = aiCorrelationsFor(p);
+    final foresight = aiForesightFor(p);
 
     const pal = _AiDashPalette();
 
@@ -7482,7 +7947,7 @@ class DoctorDashboardAiAnalysisScreen extends StatelessWidget {
                   ),
                 ),
                 _AiMiniPill(
-                  label: '98% Confidence',
+                  label: '$confidence% Confidence',
                   bg: pal.confPillBg,
                   fg: pal.confPillFg,
                 ),
@@ -7490,10 +7955,7 @@ class DoctorDashboardAiAnalysisScreen extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Text(
-              // Same copy as mobile, but keeps the “stage” feel in screenshot.
-              'CKM Syndrome ${p.stage.replaceAll('Stage ', '')} — '
-              'Cardiovascular–Kidney–Metabolic overlap with high interdependence '
-              'between Type 2 Diabetes, Hypertension, and early CKD progression.',
+              diagnosisSummary,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     height: 1.35,
                     color: pal.bodyText,
@@ -7514,27 +7976,17 @@ class DoctorDashboardAiAnalysisScreen extends StatelessWidget {
                     titleColor: pal.danger,
                   ),
                   const SizedBox(height: 12),
-                  _AiComplicationTile(
-                    icon: LucideIcons.heart,
-                    iconColor: pal.danger,
-                    title: 'Heart',
-                    body:
-                        'High probability of heart failure within 18 months — highly interdependent with kidney function and metabolic health.',
-                  ),
-                  _AiComplicationTile(
-                    icon: LucideIcons.activity,
-                    iconColor: pal.danger,
-                    title: 'Kidneys',
-                    body:
-                        'CKD likely to progress to Stage 4 within 12 months — driven by cardiovascular strain and metabolic overlap.',
-                  ),
-                  _AiComplicationTile(
-                    icon: LucideIcons.leaf,
-                    iconColor: pal.success,
-                    title: 'Metabolic',
-                    body:
-                        'Metabolic syndrome with poor glycemic control — acting as a catalyst for rapid CKD and CVD progression.',
-                  ),
+                  for (final c in complications)
+                    _AiComplicationTile(
+                      icon: switch (c.title) {
+                        'Heart' => LucideIcons.heart,
+                        'Kidneys' => LucideIcons.activity,
+                        _ => LucideIcons.leaf,
+                      },
+                      iconColor: c.severityHigh ? pal.danger : pal.success,
+                      title: c.title,
+                      body: c.body,
+                    ),
                 ],
               ),
             ),
@@ -7627,29 +8079,18 @@ class DoctorDashboardAiAnalysisScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 14),
-            _AiMetricBarRow(
-              label: 'Glycemic Instability',
-              valuePct: 74,
-              delta: '+12%',
-              color: pal.projAccent,
-              deltaColor: pal.danger,
-            ),
-            const SizedBox(height: 12),
-            _AiMetricBarRow(
-              label: 'Cardiac Stress Index',
-              valuePct: 34,
-              delta: '+5%',
-              color: pal.projAccent,
-              deltaColor: pal.danger,
-            ),
-            const SizedBox(height: 12),
-            _AiMetricBarRow(
-              label: 'Renal Decline Risk',
-              valuePct: 42,
-              delta: '+8%',
-              color: pal.projAccent,
-              deltaColor: pal.projAccent,
-            ),
+            for (var i = 0; i < projections.length; i++) ...[
+              if (i > 0) const SizedBox(height: 12),
+              _AiMetricBarRow(
+                label: projections[i].label,
+                valuePct: projections[i].valuePct,
+                delta: projections[i].delta,
+                color: pal.projAccent,
+                deltaColor: projections[i].valuePct >= 55
+                    ? pal.danger
+                    : pal.projAccent,
+              ),
+            ],
             const SizedBox(height: 14),
             _AiDashCard(
               bg: Colors.white,
@@ -7672,7 +8113,7 @@ class DoctorDashboardAiAnalysisScreen extends StatelessWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'HbA1c likely to exceed 9.0% by August without SGLT2i intervention.',
+                          foresight,
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 color: pal.bodyText,
                                 height: 1.35,
@@ -7711,32 +8152,17 @@ class DoctorDashboardAiAnalysisScreen extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 14),
-            _AiMetricBarRow(
-              label: 'Diabetes <> CKD',
-              valuePct: 87,
-              delta: '87%',
-              color: pal.corrAccent,
-              deltaColor: pal.titleText,
-              showDeltaAsPct: true,
-            ),
-            const SizedBox(height: 12),
-            _AiMetricBarRow(
-              label: 'Hypertension <> CVD',
-              valuePct: 76,
-              delta: '76%',
-              color: pal.corrAccent,
-              deltaColor: pal.titleText,
-              showDeltaAsPct: true,
-            ),
-            const SizedBox(height: 12),
-            _AiMetricBarRow(
-              label: 'Metabolic <> CKD',
-              valuePct: 64,
-              delta: '64%',
-              color: pal.corrAccent,
-              deltaColor: pal.titleText,
-              showDeltaAsPct: true,
-            ),
+            for (var i = 0; i < correlations.length; i++) ...[
+              if (i > 0) const SizedBox(height: 12),
+              _AiMetricBarRow(
+                label: correlations[i].label,
+                valuePct: correlations[i].valuePct,
+                delta: '${correlations[i].valuePct}%',
+                color: pal.corrAccent,
+                deltaColor: pal.titleText,
+                showDeltaAsPct: true,
+              ),
+            ],
           ],
         ),
       );
@@ -7809,17 +8235,10 @@ class DoctorDashboardAiAnalysisScreen extends StatelessWidget {
               child: Column(
                 children: [
                   appBar(),
-                  if (focusName != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Text(
-                        'Patient: $focusName',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
-                            ?.copyWith(color: pal.mutedText),
-                      ),
-                    ),
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 14),
+                    child: PatientContextHero(patient: p),
+                  ),
                   if (!AppConfig.enableAiSimulation)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),

@@ -308,7 +308,17 @@ class _RiskChip extends StatelessWidget {
 
 /// Overview right column: patient picker + transparent 3D twin (content below stays).
 class OverviewTwinColumn extends StatelessWidget {
-  const OverviewTwinColumn({super.key});
+  const OverviewTwinColumn({
+    super.key,
+    this.dashboardHeroStyle = false,
+    this.embeddedViewerHeight = 280,
+  });
+
+  /// Dark immersive twin panel for web overview (Clinic Pro layout).
+  final bool dashboardHeroStyle;
+
+  /// Height of the 3D viewer when [dashboardHeroStyle] is true.
+  final double embeddedViewerHeight;
 
   static PatientProfile _patientFor(AppState app) {
     final focusId = app.doctorDashboardFocusPatientId;
@@ -338,21 +348,138 @@ class OverviewTwinColumn extends StatelessWidget {
         final riskScore = patient.twin.overallRiskScore.clamp(0, 100);
         final riskColor = TwinRiskPalette.colorForScore(riskScore);
 
-        return Column(
+        final outerRadius = dashboardHeroStyle ? 16.0 : 16.0;
+        final cardShadow = dashboardHeroStyle
+            ? [
+                const BoxShadow(
+                  color: Color(0x08000000),
+                  blurRadius: 12,
+                  offset: Offset(0, 3),
+                ),
+              ]
+            : [
+                BoxShadow(
+                  color: accent.withValues(alpha: 0.06),
+                  blurRadius: 20,
+                  offset: const Offset(0, 4),
+                ),
+              ];
+
+        if (dashboardHeroStyle) {
+          return Container(
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(outerRadius),
+              border: Border.all(color: CKMColors.border),
+              boxShadow: cardShadow,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 16, 12),
+                  child: Row(
+                    children: [
+                      Icon(LucideIcons.personStanding, size: 18, color: accent),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Digital Twin'.tr(),
+                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontSize: 16,
+                              letterSpacing: -0.15,
+                            ),
+                      ),
+                      const Spacer(),
+                      _heroPatientMenu(
+                        context,
+                        patient: patient,
+                        accent: accent,
+                        selectPatient: selectPatient,
+                      ),
+                      IconButton(
+                        tooltip: 'Expand twin view'.tr(),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => MedicalTwinScreen(patient: patient),
+                            ),
+                          );
+                        },
+                        icon: const Icon(LucideIcons.maximize2, size: 17),
+                        color: CKMColors.primary,
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                  child: Container(
+                    height: embeddedViewerHeight,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF0D1B2A),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: MedicalTwinView(
+                        key: ValueKey('${patient.id}-${patient.twin.gender}'),
+                        patient: patient,
+                        mode: TwinViewMode.overviewEmbedded,
+                      ),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+                  child: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final (label, score) in [
+                        (
+                          TwinOrganLabels.name(TwinOrgan.heart),
+                          patient.twin.riskCardio,
+                        ),
+                        (
+                          TwinOrganLabels.name(TwinOrgan.lungs),
+                          TwinOrganHotspot.respiratoryStress(patient.twin),
+                        ),
+                        (
+                          TwinOrganLabels.name(TwinOrgan.diabetes),
+                          patient.twin.riskDiabetes,
+                        ),
+                        (
+                          TwinOrganLabels.name(TwinOrgan.kidneys),
+                          patient.twin.riskKidney,
+                        ),
+                      ])
+                        _OverviewRiskChip(label: label, score: score),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(outerRadius),
+            border: Border.all(color: CKMColors.border),
+            boxShadow: cardShadow,
+          ),
+          child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Container(
               decoration: BoxDecoration(
                 color: Colors.white,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: CKMColors.border),
-                boxShadow: [
-                  BoxShadow(
-                    color: accent.withValues(alpha: 0.06),
-                    blurRadius: 20,
-                    offset: const Offset(0, 4),
-                  ),
-                ],
+                borderRadius: BorderRadius.vertical(
+                  top: Radius.circular(outerRadius),
+                ),
               ),
               child: ClipRRect(
                 borderRadius: BorderRadius.circular(16),
@@ -602,10 +729,71 @@ class OverviewTwinColumn extends StatelessWidget {
               ),
             ),
           ],
+        ),
         );
       },
     );
   }
+}
+
+Widget _heroPatientMenu(
+  BuildContext context, {
+  required PatientProfile patient,
+  required Color accent,
+  required void Function(PatientProfile) selectPatient,
+}) {
+  final isFemale = patient.twin.gender.toLowerCase() == 'female';
+  final nameColor = isFemale ? accent : CKMColors.primary;
+  final menuTint = isFemale
+      ? accent.withValues(alpha: 0.12)
+      : CKMColors.primarySoft.withValues(alpha: 0.65);
+
+  return PopupMenuButton<PatientProfile>(
+    tooltip: 'Switch patient'.tr(),
+    offset: const Offset(0, 36),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+    onSelected: selectPatient,
+    itemBuilder: (ctx) => [
+      for (final p in CKMRepository.patients)
+        PopupMenuItem(
+          value: p,
+          child: Text(
+            p.name,
+            style: TextStyle(
+              fontWeight:
+                  p.id == patient.id ? FontWeight.w800 : FontWeight.w600,
+            ),
+          ),
+        ),
+    ],
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: menuTint,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: isFemale
+              ? accent.withValues(alpha: 0.25)
+              : CKMColors.primary.withValues(alpha: 0.2),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            patient.name,
+            style: TextStyle(
+              fontWeight: FontWeight.w800,
+              fontSize: 12,
+              color: nameColor,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Icon(LucideIcons.chevronDown, size: 14, color: nameColor),
+        ],
+      ),
+    ),
+  );
 }
 
 class _OverviewRiskChip extends StatelessWidget {

@@ -1,12 +1,11 @@
-import 'package:ckm_raqib_twin_pro/app/ckm_pro_app.dart';
+import 'package:ckm_raqib_twin_pro/core/api/ckm_drug_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// Smoke test — full app boot requires Firebase + EasyLocalization (see README).
 void main() {
-  testWidgets('RAQIB app boots into splash screen', (tester) async {
-    await tester.pumpWidget(const CKMRaqibTwinProApp());
-
-    expect(find.text('RAQIB'), findsOneWidget);
-    expect(find.text('Digital Twin'), findsOneWidget);
-    expect(find.text('HEALTHCARE INTELLIGENCE'), findsOneWidget);
+  test('treatment input normalizes to drug list for simulation API', () {
+    final drugs = CkmDrugParser.parseTreatmentInput('Insulin, Metformin');
+    expect(drugs, ['Insulin', 'Metformin']);
+    expect(CkmDrugParser.inferDisplayMode(drugs), 'trajectory');
   });
 }

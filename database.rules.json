@@ -1,0 +1,53 @@
+{
+  "rules": {
+    "patients": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid",
+        "profile": {
+          ".validate": "newData.hasChildren(['full_name', 'email'])"
+        },
+        "manual_vitals": {
+          ".read": "auth != null",
+          ".write": "auth != null && auth.uid == $uid"
+        },
+        "sensor_data": {
+          ".read": "auth != null",
+          ".write": "auth != null"
+        },
+        "readings": {
+          ".read": "auth != null && auth.uid == $uid",
+          ".write": "auth != null"
+        },
+        "risk": {
+          ".read": "auth != null",
+          ".write": "auth != null"
+        }
+      }
+    },
+    "clinical_snapshots": {
+      "$patientId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "patient_links": {
+      "$patientId": {
+        ".read": "auth != null",
+        ".write": "auth != null && newData.child('firebase_uid').val() == auth.uid"
+      }
+    },
+    "alerts": {
+      "$patientId": {
+        ".read": "auth != null",
+        ".write": "auth != null"
+      }
+    },
+    "doctors": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    }
+  }
+}

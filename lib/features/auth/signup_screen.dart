@@ -2,8 +2,13 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_database/firebase_database.dart';
+import 'package:provider/provider.dart';
+
 import '../../app/app_routes.dart';
+import '../../core/auth/auth_service.dart';
 import '../../core/navigation/ckm_nav.dart';
+import '../../data/ckm_repository.dart';
+import '../../data/patient_identity.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({Key? key}) : super(key: key);
@@ -60,12 +65,22 @@ class _SignUpScreenState extends State<SignUpScreen> {
       final uid = userCredential.user?.uid;
       
       if (uid != null) {
-        // Save to Realtime Database
+        final loginKey = PatientIdentity.loginKeyFromEmail(email);
+        CKMRepository.selectPatientForLogin(loginKey);
+        final linkedPatientId = CKMRepository.selectedPatient.id;
+
         await FirebaseDatabase.instance.ref('patients/$uid/profile').set({
           'full_name': fullName,
           'father_name': fatherName,
           'email': email,
+          'linked_patient_id': linkedPatientId,
           'created_at': ServerValue.timestamp,
+        });
+
+        await FirebaseDatabase.instance.ref('patient_links/$linkedPatientId').set({
+          'firebase_uid': uid,
+          'linked_patient_id': linkedPatientId,
+          'updated_at': ServerValue.timestamp,
         });
 
         // Initialize default manual vitals
@@ -83,6 +98,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
         });
 
         debugPrint('Registration successful for patient: $fullName');
+
+        await context.read<AuthService>().onPatientSignedIn(
+              loginId: PatientIdentity.loginKeyFromEmail(email),
+            );
 
         if (mounted) {
           setState(() {

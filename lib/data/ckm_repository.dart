@@ -1,67 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
+import 'ckm_patient_snapshot.dart';
+import 'patient_profile.dart';
+import 'patient_profile_builder.dart';
 import 'patient_twin_metrics.dart';
+import 'repositories/ckm_app_repository.dart';
 
-/// CKM digital twin profile (diabetes · BP · kidney triad).
-class PatientProfile {
-  const PatientProfile({
-    required this.name,
-    required this.id,
-    required this.age,
-    required this.stage,
-    required this.isStable,
-    required this.phone,
-    required this.avatar,
-    required this.egfr,
-    required this.hba1c,
-    required this.bp,
-    required this.adherence,
-    required this.lastSync,
-    required this.twin,
-  });
-
-  final String name;
-  final String id;
-  final int age;
-  final String stage;
-  final bool isStable;
-  final String phone;
-  final String avatar;
-  final int egfr;
-  final double hba1c;
-  final String bp;
-  final int adherence;
-  final String lastSync;
-  final PatientTwinMetrics twin;
-}
-
-class DashboardMetric {
-  const DashboardMetric({
-    required this.label,
-    required this.value,
-    required this.caption,
-    required this.icon,
-    required this.color,
-  });
-
-  final String label;
-  final String value;
-  final String caption;
-  final IconData icon;
-  final Color color;
-}
-
-class TimelineItem {
-  const TimelineItem(this.title, this.description, this.time);
-
-  final String title;
-  final String description;
-  final String time;
-}
+export 'patient_profile.dart';
 
 class CKMRepository {
-  static const patients = <PatientProfile>[
+  static const seedPatients = <PatientProfile>[
     _mohamedAli,
     _salmaHossam,
     _ahmedFarouk,
@@ -1121,16 +1070,42 @@ class CKMRepository {
     ),
   );
 
-  static PatientProfile _selectedPatient = patients.first;
+  static final List<PatientProfile> _registeredPatients = [];
+  static final Map<String, CkmPatientSnapshot> _clinicalSnapshots = {};
+
+  static List<PatientProfile> get patients =>
+      [...seedPatients, ..._registeredPatients];
+
+  static CkmPatientSnapshot? clinicalSnapshotFor(String patientId) =>
+      _clinicalSnapshots[patientId];
+
+  static PatientProfile _selectedPatient = seedPatients.first;
 
   static PatientProfile get selectedPatient => _selectedPatient;
 
   static PatientProfile? patientById(String id) {
-    final key = id.trim().toLowerCase();
-    for (final p in patients) {
-      if (p.id.toLowerCase() == key) return p;
+    final key = id.trim();
+    for (final p in _registeredPatients) {
+      if (p.id == key) return p;
+    }
+    for (final p in seedPatients) {
+      if (p.id == key) return p;
     }
     return null;
+  }
+
+  static PatientProfile registerFromSnapshot(CkmPatientSnapshot snapshot) {
+    final profile = PatientProfileBuilder.fromSnapshot(snapshot);
+    _clinicalSnapshots[profile.id] = snapshot;
+    final idx = _registeredPatients.indexWhere((p) => p.id == profile.id);
+    if (idx >= 0) {
+      _registeredPatients[idx] = profile;
+    } else {
+      _registeredPatients.insert(0, profile);
+    }
+    selectPatient(profile);
+    CkmAppRepository.instance.notifyPatientsChanged();
+    return profile;
   }
 
   /// Maps Firebase login id (email prefix) to a unique seeded patient profile.
@@ -1163,6 +1138,7 @@ class CKMRepository {
 
   static void selectPatient(PatientProfile patient) {
     _selectedPatient = patient;
+    CkmAppRepository.instance.notifyPatientsChanged();
   }
 
   static void selectPatientForLogin(String loginId) {

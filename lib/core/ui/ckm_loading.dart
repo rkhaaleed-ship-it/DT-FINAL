@@ -51,12 +51,16 @@ class _CkmSkeletonBoxState extends State<CkmSkeletonBox>
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(widget.radius),
             gradient: LinearGradient(
+              begin: Alignment(-1 + t * 2, 0),
+              end: Alignment(1 + t * 2, 0),
               colors: [
-                CKMColors.border.withValues(alpha: .35),
-                CKMColors.border.withValues(alpha: .12),
-                CKMColors.border.withValues(alpha: .35),
+                CKMColors.border.withValues(alpha: 0.28),
+                CKMColors.primarySoft.withValues(alpha: 0.55),
+                CKMColors.border.withValues(alpha: 0.28),
               ],
-              stops: [0, t.clamp(0, 1), 1],
+            ),
+            border: Border.all(
+              color: CKMColors.border.withValues(alpha: 0.45),
             ),
           ),
         );
@@ -118,11 +122,12 @@ class CkmEmptyState extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 400),
         child: ProCard(
+          tint: CKMColors.primary,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 44, color: CKMColors.muted),
-              const SizedBox(height: 10),
+              SoftIcon(icon: icon, color: CKMColors.primary, size: 52, iconSize: 24),
+              const SizedBox(height: 12),
               Text(
                 title,
                 textAlign: TextAlign.center,

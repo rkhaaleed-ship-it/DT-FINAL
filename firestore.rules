@@ -1,0 +1,87 @@
+rules_version = '2';
+// Keep 'default-clinic' in sync with backend clinic configuration.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function isDoctor() {
+      return request.auth != null && userDoc().role == 'doctor';
+    }
+    function doctorClinicId() {
+      return userDoc().keys().hasAny(['clinicId'])
+        && userDoc().clinicId is string
+        && userDoc().clinicId.size() > 0
+        ? userDoc().clinicId
+        : 'default-clinic';
+    }
+
+    match /users/{userId} {
+      allow read: if request.auth != null && request.auth.uid == userId;
+
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.data.role == 'patient'
+        && request.resource.data.email is string
+        && request.auth.token.email != null
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.keys().hasAll(['email', 'role', 'createdAt']);
+
+      allow update: if request.auth != null && request.auth.uid == userId && (
+        (
+          resource.data.role == 'patient'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['linkedPatientId'])
+          && request.resource.data.linkedPatientId is string
+        )
+        ||
+        (
+          resource.data.role == 'doctor'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clinicId'])
+          && request.resource.data.clinicId == 'default-clinic'
+          && (!resource.data.keys().hasAny(['clinicId']) || resource.data.clinicId == '')
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    match /patients/{patientId} {
+      allow read: if request.auth != null && (
+        resource.data.linkedUid == request.auth.uid ||
+        (isDoctor() && resource.data.clinicId == doctorClinicId()) ||
+        resource.data.status == 'pending_link'
+      );
+
+      allow create: if request.auth != null && isDoctor()
+        && request.resource.data.clinicId == doctorClinicId()
+        && request.resource.data.clinicId is string
+        && request.resource.data.displayName is string
+        && request.resource.data.mrn is string
+        && request.resource.data.status is string
+        && request.resource.data.createdByUid == request.auth.uid;
+
+      allow update: if request.auth != null && (
+        (isDoctor() && resource.data.clinicId == doctorClinicId()) ||
+        (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['linkedUid', 'status', 'updatedAt'])
+          && request.resource.data.linkedUid == request.auth.uid
+          && request.resource.data.status == 'active'
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    match /clinical_snapshots/{patientId} {
+      allow read: if request.auth != null && (
+        isDoctor() || resource.data.linkedUid == request.auth.uid
+      );
+      allow write: if request.auth != null && isDoctor();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

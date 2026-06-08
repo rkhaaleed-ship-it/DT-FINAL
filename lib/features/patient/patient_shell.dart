@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
@@ -32,13 +34,24 @@ class PatientBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: Colors.transparent,
       child: Container(
-        decoration: const BoxDecoration(
-          color: Colors.white,
+        decoration: BoxDecoration(
+          gradient: PatientBrand.navBarGradient,
           border: Border(
-            top: BorderSide(color: PatientBrand.cardBorder, width: 0.5),
+            top: BorderSide(
+              color: PatientBrand.headerTeal.withValues(alpha: 0.18),
+              width: 0.5,
+            ),
           ),
+          boxShadow: [
+            BoxShadow(
+              color: PatientBrand.headerTeal.withValues(alpha: 0.1),
+              blurRadius: 18,
+              offset: const Offset(0, -6),
+              spreadRadius: -4,
+            ),
+          ],
         ),
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: SafeArea(
@@ -86,9 +99,18 @@ class PatientBottomNav extends StatelessWidget {
                             height: 3,
                             width: 28,
                             decoration: BoxDecoration(
-                              color: i == activeIndex
-                                  ? PatientBrand.navActive
-                                  : Colors.transparent,
+                              gradient: i == activeIndex
+                                  ? const LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        Color(0xFFCCFBF1),
+                                        Color(0xFF99F6E4),
+                                      ],
+                                    )
+                                  : null,
+                              color:
+                                  i == activeIndex ? null : Colors.transparent,
                               borderRadius: BorderRadius.circular(99),
                             ),
                           ),
@@ -138,8 +160,16 @@ class PatientScaffold extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (title != null)
-            ColoredBox(
-              color: headerBackgroundColor ?? PatientBrand.surface,
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: isDarkHeader
+                    ? PatientBrand.headerGradient
+                    : const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [Colors.white, Color(0xFFF0F7F5)],
+                      ),
+              ),
               child: SafeArea(
                 bottom: false,
                 child: AppScreenHeader(
@@ -152,7 +182,14 @@ class PatientScaffold extends StatelessWidget {
                 ),
               ),
             ),
-          Expanded(child: body),
+          Expanded(
+            child: GradientCanvas(
+              gradient: PatientBrand.canvasGradient,
+              meshAccent: PatientBrand.headerTeal,
+              meshAccent2: PatientBrand.loginAccent,
+              child: body,
+            ),
+          ),
         ],
       ),
       bottomNavigationBar: PatientBottomNav(activeIndex: currentTab),
@@ -165,73 +202,322 @@ class PatientRiskDonut extends StatelessWidget {
     super.key,
     required this.score,
     required this.maxScore,
+    this.compact = false,
   });
 
   final int score;
   final int maxScore;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
-    final t = score / maxScore;
+    final t = (score / maxScore).clamp(0.0, 1.0);
+    final tier = PatientRiskVisual.tier(score);
+    final size = compact ? 92.0 : 132.0;
+    final stroke = compact ? 9.0 : 11.0;
+    final fontSize = compact ? 26.0 : 34.0;
+
     return SizedBox(
-      width: 100,
-      height: 100,
-      child: CustomPaint(
-        painter: _DonutPainter(progress: t),
-        child: Center(
-          child: Text(
-            '$score',
-            style: const TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w800,
-              color: PatientBrand.textPrimary,
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              boxShadow: [
+                BoxShadow(
+                  color: tier.glow.withValues(alpha: 0.14),
+                  blurRadius: compact ? 10 : 16,
+                  spreadRadius: 0,
+                ),
+              ],
+            ),
+            child: CustomPaint(
+              size: Size(size, size),
+              painter: _DonutPainter(
+                progress: t,
+                stroke: stroke,
+                arcStart: tier.primary,
+                arcEnd: tier.deep,
+              ),
             ),
           ),
-        ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$score',
+                style: TextStyle(
+                  fontSize: fontSize,
+                  fontWeight: FontWeight.w800,
+                  height: 1,
+                  letterSpacing: -1.2,
+                  color: tier.deep,
+                ),
+              ),
+              if (!compact) ...[
+                const SizedBox(height: 2),
+                Text(
+                  '/ $maxScore',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: PatientBrand.textMuted.withValues(alpha: 0.85),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }
 }
 
 class _DonutPainter extends CustomPainter {
-  _DonutPainter({required this.progress});
+  _DonutPainter({
+    required this.progress,
+    required this.stroke,
+    required this.arcStart,
+    required this.arcEnd,
+  });
 
   final double progress;
+  final double stroke;
+  final Color arcStart;
+  final Color arcEnd;
 
   @override
   void paint(Canvas canvas, Size size) {
     final c = Offset(size.width / 2, size.height / 2);
     final r = size.shortestSide / 2;
-    const stroke = 9.0;
+    final radius = r - stroke / 2;
+    final rect = Rect.fromCircle(center: c, radius: radius);
 
     final track = Paint()
-      ..color = const Color(0xFFE5E7EB)
+      ..color = PatientBrand.riskTrack
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round;
+
+    canvas.drawCircle(c, radius, track);
+
+    if (progress <= 0) return;
+
+    const start = -math.pi / 2;
+    final sweep = 2 * math.pi * progress;
+
+    final glow = Paint()
+      ..color = arcStart.withValues(alpha: 0.16)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke + 4
+      ..strokeCap = StrokeCap.round
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4);
+    canvas.drawArc(rect, start, sweep, false, glow);
 
     final arc = Paint()
-      ..color = PatientBrand.moderateAmber
+      ..shader = SweepGradient(
+        startAngle: start,
+        endAngle: start + sweep,
+        colors: [arcStart, arcEnd, arcStart],
+        stops: const [0.0, 0.72, 1.0],
+        transform: GradientRotation(start),
+      ).createShader(rect)
       ..style = PaintingStyle.stroke
       ..strokeWidth = stroke
       ..strokeCap = StrokeCap.round;
-
-    canvas.drawCircle(c, r - stroke / 2, track);
-
-    const start = -3.14159 / 2;
-    final sweep = 2 * 3.14159 * progress;
-    canvas.drawArc(
-      Rect.fromCircle(center: c, radius: r - stroke / 2),
-      start,
-      sweep,
-      false,
-      arc,
-    );
+    canvas.drawArc(rect, start, sweep, false, arc);
   }
 
   @override
   bool shouldRepaint(covariant _DonutPainter oldDelegate) {
-    return oldDelegate.progress != progress;
+    return oldDelegate.progress != progress ||
+        oldDelegate.arcStart != arcStart ||
+        oldDelegate.arcEnd != arcEnd;
+  }
+}
+
+/// Premium horizontal risk bar used on the patient Risk tab.
+class PatientRiskBarRow extends StatelessWidget {
+  const PatientRiskBarRow({
+    super.key,
+    required this.label,
+    required this.score,
+    required this.color,
+    this.icon,
+  });
+
+  final String label;
+  final int score;
+  final Color color;
+  final IconData? icon;
+
+  static IconData _iconFor(String label) {
+    final l = label.toLowerCase();
+    if (l.contains('cardio') || l.contains('قلب')) {
+      return LucideIcons.heartPulse;
+    }
+    if (l.contains('kidney') || l.contains('كلى')) {
+      return LucideIcons.droplets;
+    }
+    if (l.contains('metabolic') || l.contains('استقلاب')) {
+      return LucideIcons.flame;
+    }
+    if (l.contains('diabetes') || l.contains('سكري')) {
+      return LucideIcons.activity;
+    }
+    return LucideIcons.circleDot;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = (score / 100.0).clamp(0.0, 1.0);
+    final (primary, deep) = PatientRiskVisual.barGradient(color);
+    final ico = icon ?? _iconFor(label);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 11, 12, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: primary.withValues(alpha: 0.22)),
+        boxShadow: [
+          BoxShadow(
+            color: primary.withValues(alpha: 0.08),
+            blurRadius: 10,
+            offset: const Offset(0, 3),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [
+                      primary.withValues(alpha: 0.2),
+                      deep.withValues(alpha: 0.1),
+                    ],
+                  ),
+                  borderRadius: BorderRadius.circular(11),
+                  border: Border.all(color: primary.withValues(alpha: 0.25)),
+                ),
+                child: Icon(ico, size: 16, color: deep),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: PatientBrand.textPrimary,
+                    fontSize: 13.5,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: primary.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(99),
+                  border: Border.all(color: primary.withValues(alpha: 0.28)),
+                ),
+                child: Text(
+                  '$score',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    color: deep,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              Text(
+                '/100',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: PatientBrand.textMuted.withValues(alpha: 0.75),
+                  fontSize: 11,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final barW = constraints.maxWidth;
+              final fillW = barW * t;
+              return Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Container(
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: PatientBrand.riskTrack,
+                      borderRadius: BorderRadius.circular(99),
+                      border: Border.all(
+                        color: const Color(0xFFE2E8F0),
+                        width: 0.5,
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    top: 0,
+                    width: fillW.clamp(10.0, barW),
+                    child: Container(
+                      height: 10,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [primary, deep],
+                        ),
+                        borderRadius: BorderRadius.circular(99),
+                        boxShadow: [
+                          BoxShadow(
+                            color: primary.withValues(alpha: 0.2),
+                            blurRadius: 4,
+                            offset: const Offset(0, 1),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (t > 0.04)
+                    Positioned(
+                      left: (fillW - 5).clamp(0.0, barW - 10),
+                      top: 1,
+                      child: Container(
+                        width: 8,
+                        height: 8,
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: deep, width: 1.5),
+                          boxShadow: [
+                            BoxShadow(
+                              color: primary.withValues(alpha: 0.15),
+                              blurRadius: 3,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -290,26 +576,57 @@ class PatientRiskTierPill extends StatelessWidget {
       < 68 => (
         'Moderate risk'.tr(),
         PatientBrand.moderateSoft,
-        const Color(0xFFC2410C),
-        PatientBrand.moderateAmber,
+        const Color(0xFFB45309),
+        const Color(0xFFFCD34D),
       ),
       _ => (
         'Higher risk'.tr(),
-        const Color(0xFFFFF1F2),
+        const Color(0xFFFEF2F2),
         const Color(0xFFB91C1C),
         const Color(0xFFFECACA),
       ),
     };
+    final icon = switch (score) {
+      < 40 => LucideIcons.shieldCheck,
+      < 68 => LucideIcons.alertCircle,
+      _ => LucideIcons.alertTriangle,
+    };
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       decoration: BoxDecoration(
-        color: bg,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            bg,
+            Color.lerp(bg, border, 0.35)!,
+          ],
+        ),
         borderRadius: BorderRadius.circular(99),
-        border: Border.all(color: border.withValues(alpha: .45)),
+        border: Border.all(color: border.withValues(alpha: 0.55)),
+        boxShadow: [
+          BoxShadow(
+            color: fg.withValues(alpha: 0.05),
+            blurRadius: 6,
+            offset: const Offset(0, 1),
+          ),
+        ],
       ),
-      child: Text(
-        label,
-        style: TextStyle(color: fg, fontWeight: FontWeight.w800, fontSize: 11),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: fg),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: fg,
+              fontWeight: FontWeight.w800,
+              fontSize: 11,
+              letterSpacing: 0.1,
+            ),
+          ),
+        ],
       ),
     );
   }

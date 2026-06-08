@@ -1,26 +1,30 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:easy_localization/easy_localization.dart';
 import 'package:lucide_icons/lucide_icons.dart';
-import 'package:provider/provider.dart';
 
+import '../../core/auth/auth_navigation.dart';
 import '../../app/app_routes.dart';
 import '../../core/clinical/twin_explainability.dart';
 import '../../core/locale/app_locale_service.dart';
 import '../../core/locale/language_setting_tile.dart';
 import '../../core/navigation/ckm_nav.dart';
+import '../../core/navigation/doctor_workspace_navigation.dart';
 import '../../core/config/app_config.dart';
-import '../../core/session/app_state.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/widgets/ckm_patient_list_tile.dart';
 import '../../core/widgets/pro_widgets.dart';
 import '../../data/ckm_repository.dart';
 import '../../data/patient_data_helpers.dart';
+import '../doctor_shared/doctor_patient_record_screen.dart';
+import '../doctor_shared/patient_context_hero.dart';
 import '../../data/patient_twin_metrics.dart';
 import '../twin/medical_twin_view.dart';
 import 'doctor_intake_wizard.dart';
+import '../../core/feedback/ckm_feedback.dart';
+import '../simulation/what_if_decision_result.dart';
+import '../simulation/widgets/what_if_simulation_panel.dart';
 
 /// Bottom tabs: order must match [MobileBottomNav] in `pro_widgets.dart`.
 const _doctorTabRoutes = <String>[
@@ -55,11 +59,15 @@ class DoctorMobileHomeScreen extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
-            decoration: const BoxDecoration(
-              color: CKMColors.doctorMobileHeaderBlue,
-              borderRadius: BorderRadius.only(
+            decoration: BoxDecoration(
+              gradient: CKMVisual.heroHeaderGradient,
+              borderRadius: const BorderRadius.only(
                 bottomLeft: Radius.circular(28),
                 bottomRight: Radius.circular(28),
+              ),
+              boxShadow: CKMVisual.glowShadow(
+                CKMColors.primary,
+                intensity: 0.16,
               ),
             ),
             child: Column(
@@ -77,6 +85,8 @@ class DoctorMobileHomeScreen extends StatelessWidget {
                       ),
                     ),
                     const Spacer(),
+                    const DoctorDashboardLauncher(),
+                    const SizedBox(width: 10),
                     Stack(
                       clipBehavior: Clip.none,
                       children: [
@@ -395,7 +405,7 @@ class DoctorPatientsScreen extends StatelessWidget {
                 patient: patient,
                 onOpenDetail: () {
                   CKMRepository.selectPatient(patient);
-                  Navigator.pushNamed(context, AppRoutes.doctorMonitor);
+                  Navigator.pushNamed(context, AppRoutes.doctorPatientDetail);
                 },
                 onEdit: () {
                   CKMRepository.selectPatient(patient);
@@ -415,35 +425,19 @@ class DoctorPatientDetailScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final patient = CKMRepository.selectedPatient;
+    final snapshot = CKMRepository.clinicalSnapshotFor(patient.id);
     return _DoctorShell(
       screenId: 'D-04',
       title: patient.name,
-      child: ListView(
-        children: [
-          CkmPatientListTile(patient: patient),
-          const SizedBox(height: CKMSpacing.md),
-          const MiniChart(color: CKMColors.destructive),
-          const SizedBox(height: CKMSpacing.md),
-          Row(
-            children: [
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () =>
-                      Navigator.pushNamed(context, AppRoutes.doctorEditPatient),
-                  child: Text('Edit'.tr()),
-                ),
-              ),
-              const SizedBox(width: CKMSpacing.sm),
-              Expanded(
-                child: ElevatedButton(
-                  onPressed: () =>
-                      Navigator.pushNamed(context, AppRoutes.doctorAi),
-                  child: Text('AI'.tr()),
-                ),
-              ),
-            ],
-          ),
-        ],
+      child: DoctorPatientRecordBody(
+        patient: patient,
+        snapshot: snapshot,
+        showBack: false,
+        onEdit: () => Navigator.pushNamed(context, AppRoutes.doctorEditPatient),
+        onAi: () => Navigator.pushNamed(context, AppRoutes.doctorAi),
+        onTreatment: () =>
+            Navigator.pushNamed(context, AppRoutes.doctorTreatment),
+        onMonitor: () => Navigator.pushNamed(context, AppRoutes.doctorMonitor),
       ),
     );
   }
@@ -472,13 +466,16 @@ class DoctorAiResultsScreen extends StatelessWidget {
         : <String>['AI simulation is off for this build (feature flag).'];
     final nowStr = DateFormat('yyyy-MM-dd HH:mm').format(DateTime.now());
     final riskPct = t.overallRiskScore.clamp(0, 100);
+    final confidence = aiConfidencePercentFor(p);
+    final diagnosisSummary = aiDiagnosisSummaryFor(p);
+    final complications = aiComplicationsFor(p);
     return _DoctorShell(
       screenId: 'D-06',
       title: 'AI Analysis',
       child: ListView(
         padding: const EdgeInsets.fromLTRB(22, 0, 22, 18),
         children: [
-          _DoctorPatientContextBar(p: p),
+          PatientContextHero(patient: p, compact: true),
           const SizedBox(height: 12),
           if (!AppConfig.enableAiSimulation)
             Padding(
@@ -559,16 +556,14 @@ class DoctorAiResultsScreen extends StatelessWidget {
                   title: 'AI Diagnosis',
                   icon: LucideIcons.brain,
                   color: CKMColors.primary,
-                  trailing: const PillBadge(
-                    label: '98% Confidence',
+                  trailing: PillBadge(
+                    label: '$confidence% Confidence',
                     color: CKMColors.primary,
                   ),
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'For ${p.name} — ${p.stage}. Cardiovascular–kidney–metabolic overlap '
-                  '(HbA1c ${p.hba1c}%, BP ${p.bp}, eGFR ${p.egfr} mL/min). '
-                  'Twin pattern stresses links between dysglycemia, BP load, and renal reserve in this profile.',
+                  diagnosisSummary,
                   style: Theme.of(context).textTheme.bodyLarge,
                 ),
                 const SizedBox(height: 14),
@@ -584,21 +579,11 @@ class DoctorAiResultsScreen extends StatelessWidget {
                         color: CKMColors.destructive,
                       ),
                       SizedBox(height: 12),
-                      _ComplicationTile(
-                        title: 'Heart',
-                        body:
-                            'High probability of heart failure within 18 months — highly interdependent with kidney function and metabolic health.',
-                      ),
-                      _ComplicationTile(
-                        title: 'Kidneys',
-                        body:
-                            'CKD likely to progress to Stage 4 within 12 months — driven by cardiovascular strain and metabolic overlap.',
-                      ),
-                      _ComplicationTile(
-                        title: 'Metabolic',
-                        body:
-                            'Metabolic syndrome with poor glycemic control — acting as a catalyst for rapid CKD and CVD progression.',
-                      ),
+                      for (final c in complications)
+                        _ComplicationTile(
+                          title: c.title,
+                          body: c.body,
+                        ),
                     ],
                   ),
                 ),
@@ -854,8 +839,18 @@ class DoctorTreatmentScreen extends StatelessWidget {
                   width: double.infinity,
                   height: 48,
                   child: FilledButton(
-                    onPressed: () =>
-                        Navigator.pushNamed(context, AppRoutes.doctorWhatIf),
+                    onPressed: () async {
+                      final decision = await Navigator.pushNamed<WhatIfDecisionResult>(
+                        context,
+                        AppRoutes.doctorWhatIf,
+                      );
+                      if (!context.mounted || decision == null) return;
+                      if (decision.accepted) {
+                        CkmFeedback.showSuccess(context, decision.message);
+                      } else {
+                        CkmFeedback.showWarning(context, decision.message);
+                      }
+                    },
                     style: FilledButton.styleFrom(
                       backgroundColor: CKMColors.primary,
                       foregroundColor: Colors.white,
@@ -895,9 +890,10 @@ class DoctorWhatIfScreen extends StatefulWidget {
 class _DoctorWhatIfScreenState extends State<DoctorWhatIfScreen> {
   final _scenarioName = TextEditingController(text: 'SGLT2 + stricter BP');
   final _treatmentInput = TextEditingController(
-    text: 'Empagliflozin 25mg + Losartan 100mg',
+    text: 'Metformin, Losartan',
   );
-  bool _hasRun = false;
+  final _simKey = GlobalKey<WhatIfSimulationPanelState>();
+  bool _decisionBusy = false;
 
   @override
   void dispose() {
@@ -906,15 +902,100 @@ class _DoctorWhatIfScreenState extends State<DoctorWhatIfScreen> {
     super.dispose();
   }
 
+  bool get _hasRun => _simKey.currentState?.hasResult ?? false;
+
+  WhatIfSimulationPanelState? get _sim => _simKey.currentState;
+
+  Future<void> _acceptTreatment() async {
+    if (!_hasRun || _sim?.result == null) {
+      CkmFeedback.showWarning(
+        context,
+        'Run a simulation before accepting a treatment plan.',
+      );
+      return;
+    }
+
+    final drugs = _sim!.parsedDrugs;
+    final scenario = _sim!.scenarioName;
+    final drugLine = drugs.join(', ');
+
+    final ok = await CkmFeedback.confirm(
+      context,
+      title: 'Accept treatment scenario',
+      message:
+          'Apply simulated regimen ($drugLine) to ${CKMRepository.selectedPatient.name}? '
+          'This records your clinical decision and returns to the medication list.',
+      confirmLabel: 'Accept',
+    );
+    if (!ok || !mounted) return;
+
+    setState(() => _decisionBusy = true);
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    if (!mounted) return;
+    setState(() => _decisionBusy = false);
+
+    Navigator.pop(
+      context,
+      WhatIfDecisionResult(
+        accepted: true,
+        drugs: drugs,
+        scenarioName: scenario,
+        message:
+            'Treatment scenario accepted: $drugLine. Medication plan updated for review.',
+      ),
+    );
+  }
+
+  Future<void> _rejectTreatment() async {
+    if (!_hasRun) {
+      CkmFeedback.showWarning(
+        context,
+        'Run a simulation before recording a rejection.',
+      );
+      return;
+    }
+
+    final drugs = _sim?.parsedDrugs ?? const <String>[];
+    final ok = await CkmFeedback.confirm(
+      context,
+      title: 'Reject scenario',
+      message:
+          'Discard this What-If simulation and keep the current medication plan?',
+      confirmLabel: 'Reject',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+
+    Navigator.pop(
+      context,
+      WhatIfDecisionResult(
+        accepted: false,
+        drugs: drugs,
+        message:
+            'Simulation rejected. Current medication plan unchanged for ${CKMRepository.selectedPatient.name}.',
+      ),
+    );
+  }
+
+  void _tryAgain() {
+    if (!_hasRun && (_sim?.parsedDrugs.isEmpty ?? true)) {
+      CkmFeedback.showInfo(
+        context,
+        'Enter medications and run a simulation first.',
+      );
+      return;
+    }
+    _sim?.reset();
+    setState(() {});
+    CkmFeedback.showInfo(
+      context,
+      'Simulation cleared. Adjust medications and run again.',
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = CKMRepository.selectedPatient;
-    final t = p.twin;
-    final bpAfter = _whatIfSimulatedBp(p.bp);
-    final egfrAfter = (p.egfr + 6).clamp(15, 120);
-    final hba1cAfter = (p.hba1c - 0.9).clamp(4.0, 20.0);
-    final cvdBefore = t.riskCardio;
-    final cvdAfter = (cvdBefore * 0.65).round().clamp(5, 99);
 
     if (!AppConfig.enableWhatIf) {
       return _DoctorShell(
@@ -923,7 +1004,7 @@ class _DoctorWhatIfScreenState extends State<DoctorWhatIfScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(22, 0, 22, 22),
           children: [
-            _DoctorPatientContextBar(p: p),
+            PatientContextHero(patient: p, compact: true),
             const SizedBox(height: 16),
             ProCard(
               color: CKMColors.warningSoft,
@@ -946,14 +1027,21 @@ class _DoctorWhatIfScreenState extends State<DoctorWhatIfScreen> {
           SizedBox(
             width: double.infinity,
             child: ElevatedButton.icon(
-              onPressed: _hasRun
-                  ? () => Navigator.pushNamed(context, AppRoutes.doctorMonitor)
-                  : null,
-              icon: const Icon(LucideIcons.check),
+              onPressed: _hasRun && !_decisionBusy ? _acceptTreatment : null,
+              icon: _decisionBusy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(LucideIcons.check),
               style: ElevatedButton.styleFrom(
                 backgroundColor: CKMColors.success,
               ),
-              label: const Text('Accept Treatment'),
+              label: Text(_decisionBusy ? 'Saving…' : 'Accept Treatment'),
             ),
           ),
           const SizedBox(height: 8),
@@ -961,7 +1049,7 @@ class _DoctorWhatIfScreenState extends State<DoctorWhatIfScreen> {
             children: [
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _hasRun ? () {} : null,
+                  onPressed: _hasRun && !_decisionBusy ? _rejectTreatment : null,
                   icon: const Icon(LucideIcons.x, size: 16),
                   label: const Text('Reject'),
                 ),
@@ -969,7 +1057,7 @@ class _DoctorWhatIfScreenState extends State<DoctorWhatIfScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: () => setState(() => _hasRun = false),
+                  onPressed: _decisionBusy ? null : _tryAgain,
                   icon: const Icon(LucideIcons.refreshCcw, size: 16),
                   label: const Text('Try Again'),
                 ),
@@ -981,189 +1069,13 @@ class _DoctorWhatIfScreenState extends State<DoctorWhatIfScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
         children: [
-          ProCard(
-            color: const Color(0xFFEFF6FF),
-            borderColor: CKMColors.primary.withValues(alpha: 0.20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        color: CKMColors.primarySoft,
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: const Icon(
-                        LucideIcons.clipboardList,
-                        size: 18,
-                        color: CKMColors.primary,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Treatment input',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w900,
-                          ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Enter custom treatment to test on the digital twin:',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: CKMColors.muted,
-                      ),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: _treatmentInput,
-                  maxLines: 2,
-                  decoration: InputDecoration(
-                    hintText: 'Empagliflozin 25mg + Losartan 100mg',
-                    filled: true,
-                    fillColor: Colors.white,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: CKMColors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                      borderSide: const BorderSide(color: CKMColors.border),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  height: 46,
-                  child: FilledButton.icon(
-                    onPressed: () => setState(() => _hasRun = true),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: CKMColors.primary,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                    ),
-                    icon: const Icon(LucideIcons.sparkles, size: 18),
-                    label: const Text(
-                      'Run Simulation',
-                      style: TextStyle(fontWeight: FontWeight.w900),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+          WhatIfSimulationPanel(
+            key: _simKey,
+            patient: p,
+            scenarioController: _scenarioName,
+            treatmentController: _treatmentInput,
+            onStateChanged: () => setState(() {}),
           ),
-          const SizedBox(height: 14),
-          if (!_hasRun)
-            ProCard(
-              child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: CKMColors.border),
-                ),
-                child: Column(
-                  children: [
-                    Container(
-                      width: 54,
-                      height: 54,
-                      decoration: BoxDecoration(
-                        color: CKMColors.primarySoft,
-                        shape: BoxShape.circle,
-                      ),
-                      child: const Icon(
-                        LucideIcons.clipboardList,
-                        color: CKMColors.muted,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      'Awaiting Simulation',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w900,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Adjust your hypothetical treatment above\nand hit Run Simulation.',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: CKMColors.muted,
-                          ),
-                    ),
-                  ],
-                ),
-              ),
-            )
-          else
-            ProCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Text(
-                        'Simulation Results',
-                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w900,
-                            ),
-                      ),
-                      const Spacer(),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: CKMColors.success.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          'Positive Outcome',
-                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                color: CKMColors.success,
-                                fontWeight: FontWeight.w900,
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  _SimulationMetric(
-                    label: 'Blood Pressure',
-                    before: p.bp,
-                    after: bpAfter,
-                    delta: _signedPctDelta(_bpMean(p.bp), _bpMean(bpAfter)),
-                  ),
-                  _SimulationMetric(
-                    label: 'eGFR',
-                    before: '${p.egfr}',
-                    after: '$egfrAfter mL/min',
-                    delta: _signedPctDelta(p.egfr, egfrAfter),
-                  ),
-                  _SimulationMetric(
-                    label: 'HbA1c',
-                    before: '${p.hba1c.toStringAsFixed(1)}%',
-                    after: '${hba1cAfter.toStringAsFixed(1)}%',
-                    delta: _signedPctDelta(p.hba1c, hba1cAfter),
-                  ),
-                  _SimulationMetric(
-                    label: 'CVD Risk',
-                    before: '$cvdBefore%',
-                    after: '$cvdAfter%',
-                    delta: _signedPctDelta(cvdBefore, cvdAfter),
-                  ),
-                ],
-              ),
-            ),
         ],
       ),
     );
@@ -2455,33 +2367,6 @@ Color _statusColor(String status) {
   };
 }
 
-String _whatIfSimulatedBp(String bp) {
-  final parts = bp.split('/');
-  if (parts.length != 2) return bp;
-  final sys0 = int.tryParse(parts[0].trim());
-  final dia0 = int.tryParse(parts[1].trim());
-  if (sys0 == null || dia0 == null) return bp;
-  final sys = (sys0 - 12).clamp(90, 200);
-  final dia = (dia0 - 6).clamp(55, 120);
-  return '$sys/$dia';
-}
-
-String _signedPctDelta(num before, num after) {
-  if (before == 0) return '0%';
-  final raw = ((after - before) / before * 100).round();
-  return '${raw >= 0 ? '+' : ''}$raw%';
-}
-
-/// Rough mean pressure for % delta (demo).
-double _bpMean(String bp) {
-  final parts = bp.split('/');
-  if (parts.length != 2) return 0;
-  final a = int.tryParse(parts[0].trim());
-  final b = int.tryParse(parts[1].trim());
-  if (a == null || b == null) return 0;
-  return (a + b) / 2;
-}
-
 class DoctorChatScreen extends StatelessWidget {
   const DoctorChatScreen({super.key, this.focusPatientName});
 
@@ -2626,7 +2511,7 @@ class DoctorSettingsScreen extends StatelessWidget {
           const SizedBox(height: 14),
           OutlinedButton.icon(
             onPressed: () =>
-                Navigator.pushReplacementNamed(context, AppRoutes.role),
+                AuthNavigation.signOutAndGoToRole(context),
             style: OutlinedButton.styleFrom(
               foregroundColor: CKMColors.doctorMobileAlertRed,
               side: BorderSide(
@@ -2748,61 +2633,6 @@ class _DoctorSettingsGlassProfile extends StatelessWidget {
   }
 }
 
-/// Patient identity strip for doctor flows (AI, treatment, what-if).
-class _DoctorPatientContextBar extends StatelessWidget {
-  const _DoctorPatientContextBar({required this.p});
-
-  final PatientProfile p;
-
-  @override
-  Widget build(BuildContext context) {
-    return ProCard(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-      child: Row(
-        children: [
-          SoftIcon(
-            icon: LucideIcons.user,
-            size: 46,
-            iconSize: 22,
-            color: CKMColors.doctorMobileHeaderBlue,
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  p.name,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  '${p.id} · ${p.twin.gender} · ${p.age} yrs · ${p.stage}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  'BP ${p.bp} · HbA1c ${p.hba1c}% · eGFR ${p.egfr}',
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: CKMColors.muted,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          PillBadge(
-            label: p.isStable ? 'Stable' : 'Review',
-            color: p.isStable ? CKMColors.success : CKMColors.warning,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _DoctorShell extends StatelessWidget {
   const _DoctorShell({
     required this.screenId,
@@ -2828,60 +2658,98 @@ class _DoctorShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const barColor = CKMColors.doctorMobileHeaderBlue;
+    Widget? trailing;
+    if (screenId == 'D-09') {
+      trailing = const PillBadge(
+        label: 'LIVE',
+        color: CKMColors.doctorMobileSuccessGreen,
+        icon: LucideIcons.activity,
+        backgroundColor: Color(0x4DFFFFFF),
+      );
+    } else if (screenId == 'D-06') {
+      trailing = const PillBadge(
+        label: 'AI Powered',
+        color: CKMColors.primary,
+        icon: LucideIcons.sparkles,
+      );
+    } else if (screenId == 'D-08') {
+      trailing = const PillBadge(
+        label: 'Test Treatment',
+        color: CKMColors.secondary,
+        icon: LucideIcons.flaskConical,
+      );
+    } else if (screenId == 'D-11') {
+      trailing = const Icon(
+        LucideIcons.settings,
+        color: Colors.white70,
+        size: 20,
+      );
+    }
+
+    final headerTrailing = bottomIndex != null && headerExtension == null
+        ? Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const DoctorDashboardLauncher(),
+              if (trailing != null) ...[
+                const SizedBox(width: 8),
+                trailing,
+              ],
+            ],
+          )
+        : trailing;
+
     final header = AppScreenHeader(
       title: titleWidget != null ? '' : title,
       titleWidget: titleWidget,
       showBack: showBack,
       onBack: onBack ?? () => ckmPopOrNamed(context, AppRoutes.doctorHome),
       dark: true,
-      trailing: screenId == 'D-09'
-          ? const PillBadge(
-              label: 'LIVE',
-              color: CKMColors.doctorMobileSuccessGreen,
-              icon: LucideIcons.activity,
-              backgroundColor: Color(0x4DFFFFFF),
-            )
-          : screenId == 'D-06'
-          ? const PillBadge(
-              label: 'AI Powered',
-              color: CKMColors.primary,
-              icon: LucideIcons.sparkles,
-            )
-          : screenId == 'D-08'
-          ? const PillBadge(
-              label: 'Test Treatment',
-              color: CKMColors.secondary,
-              icon: LucideIcons.flaskConical,
-            )
-          : screenId == 'D-11'
-          ? const Icon(
-              LucideIcons.settings,
-              color: Colors.white70,
-              size: 20,
-            )
-          : null,
+      trailing: headerTrailing,
     );
     return Scaffold(
-      backgroundColor: CKMColors.doctorMobileCanvas,
+      backgroundColor: CKMColors.background,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            ColoredBox(
-              color: barColor,
-              child: headerExtension != null
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        header,
-                        headerExtension!,
-                      ],
-                    )
-                  : header,
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: CKMVisual.heroHeaderGradient,
+                boxShadow: CKMVisual.glowShadow(
+                  CKMColors.primary,
+                  intensity: 0.14,
+                ),
+              ),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  Positioned.fill(
+                    child: CKMVisual.headerOrbs(
+                      accent: CKMColors.primaryGlow,
+                    ),
+                  ),
+                  headerExtension != null
+                      ? Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            header,
+                            headerExtension!,
+                          ],
+                        )
+                      : header,
+                ],
+              ),
             ),
-            Expanded(child: child),
+            Expanded(
+              child: GradientCanvas(
+                gradient: CKMVisual.mobileCanvasGradient,
+                meshAccent: CKMColors.primary,
+                meshAccent2: CKMColors.secondary,
+                child: child,
+              ),
+            ),
             if (floatingButton != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(22, 0, 22, 8),
@@ -3229,68 +3097,6 @@ class _ProgressLine extends StatelessWidget {
               color: color,
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SimulationMetric extends StatelessWidget {
-  const _SimulationMetric({
-    required this.label,
-    required this.before,
-    required this.after,
-    required this.delta,
-  });
-
-  final String label;
-  final String before;
-  final String after;
-  final String delta;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: CKMColors.background,
-        borderRadius: BorderRadius.circular(15),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: Theme.of(context).textTheme.bodyMedium),
-                const SizedBox(height: 6),
-                RichText(
-                  text: TextSpan(
-                    style: Theme.of(context).textTheme.labelLarge,
-                    children: [
-                      TextSpan(
-                        text: before,
-                        style: const TextStyle(
-                          decoration: TextDecoration.lineThrough,
-                          color: CKMColors.muted,
-                        ),
-                      ),
-                      const TextSpan(text: '   >   '),
-                      TextSpan(
-                        text: after,
-                        style: const TextStyle(
-                          color: CKMColors.foreground,
-                          fontWeight: FontWeight.w900,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-          PillBadge(label: delta, color: CKMColors.success),
         ],
       ),
     );
